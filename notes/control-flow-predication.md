@@ -7,7 +7,7 @@ The immediate example came from the shader backend and GPU Gems 2 Chapter 34,
 but the issue is not specific to GPUs.
 
 Related shader-backend note:
-https://github.com/isomorphisms/idris-shader-backend/blob/main/books%20about%20GPU%20programming/GPU%20Gems%202/chapter-34-flow-control-and-rselect.md
+https://github.com/fuego-ironworks/idris-shader-backend/blob/idris-shader-backend/books%20about%20GPU%20programming/GPU%20Gems%202/chapter-34-flow-control-and-rselect.md
 
 Source motivating the terminology:
 

@@ -32,9 +32,9 @@ The current tree also records standard facts about CP^n in `TopologyFacts.idric`
 
 Repository: [isomorphisms/idris-shader-backend](https://github.com/isomorphisms/idris-shader-backend)
 
-- [GivensFragmentMocks.idr](https://github.com/isomorphisms/idris-shader-backend/blob/main/src/Example/GivensFragmentMocks.idr) is the explicit 2D Givens / plane-rotation fixture.
-- [RotateDifference8ToE1.idr](https://github.com/isomorphisms/idris-shader-backend/blob/main/src/Example/RotateDifference8ToE1.idr) uses a Householder reflection followed by a fixed reflection to obtain a proper high-dimensional rotation.
-- [docs/rope.md](https://github.com/isomorphisms/idris-shader-backend/blob/main/docs/rope.md) studies RoPE as block-diagonal plane rotations.
+- [GivensFragmentMocks.idr](https://github.com/fuego-ironworks/idris-shader-backend/blob/idris-shader-backend/src/Example/GivensFragmentMocks.idr) is the explicit 2D Givens / plane-rotation fixture.
+- [RotateDifference8ToE1.idr](https://github.com/fuego-ironworks/idris-shader-backend/blob/idris-shader-backend/src/Example/RotateDifference8ToE1.idr) uses a Householder reflection followed by a fixed reflection to obtain a proper high-dimensional rotation.
+- [docs/rope.md](https://github.com/fuego-ironworks/idris-shader-backend/blob/idris-shader-backend/docs/rope.md) studies RoPE as block-diagonal plane rotations.
 - [PR #31 — Add a real Givens rotation conformance probe](https://github.com/isomorphisms/idris-shader-backend/pull/31) records why the Givens fixture is distinct from the Householder-based rotate-to-e1 fixture.
 - [PR #36 — Add the complex/projective GPU follower](https://github.com/isomorphisms/idris-shader-backend/pull/36) follows the shared complex/projective semantics while currently lowering complex values to a shader pair.
 - [PR #49 — Research DwarfStar rotation-kernel patterns](https://github.com/isomorphisms/idris-shader-backend/pull/49) is deliberately only an implementation research thread. DwarfStar may provide useful evidence about GPU scheduling, pair layout, coefficient generation, fusion boundaries, and numerical sensitivity; it does not decide the semantic representation of Idriç Complex values.

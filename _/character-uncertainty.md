@@ -4,10 +4,10 @@ Status: language-design note, 2026-10-06. The idea predates the current compiler
 
 ## Companion notes
 
-- [Econometrician in a Box](https://github.com/bl4ckb4ll/econometrician/blob/main/notes/character-uncertainty.md)
+- [Econometrician in a Box](https://github.com/bl4ckb4ll/econometrician/blob/econometrician/notes/character-uncertainty.md)
 - [Idriç](https://github.com/isomorphisms/Idric/blob/Idriç/_/character-uncertainty.md)
-- [ARM Thumb / direct backend work](https://github.com/fuego-ironworks/idric-arm-thumb/blob/main/_/character-uncertainty.md)
-- [ICK](https://github.com/dilapidated-shed/ick/blob/main/docs/character-uncertainty.md)
+- [ARM Thumb / direct backend work](https://github.com/fuego-ironworks/idric-arm-thumb/blob/idric-arm-thumb/_/character-uncertainty.md)
+- [ICK](https://github.com/isomorphisms/ick/blob/ick/docs/character-uncertainty.md)
 
 ## Semantic requirement
 
