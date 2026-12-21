@@ -1,0 +1,16 @@
+module CliFirst
+import Readiness
+import Data.Text
+
+export
+answer : Text → Either Text Text
+answer input = case parseInteger input of
+  Nothing ⇒ Left "Expected a signed integer"
+  Just value ⇒ Right (show (value + 1))
+
+export
+answer_work : List Work
+answer_work = [Work_item "arguments" [] Infer,
+               Work_item "parse" ["arguments"] Infer,
+               Work_item "answer" ["parse"] Infer,
+               Work_item "write_answer" ["answer"] Infer]

@@ -1,0 +1,36 @@
+module CliMain
+import System
+import System.File
+import CliFirst
+import CliLater
+
+-- This boundary means a successful write, not observation by another process.
+write_answer : Text → IO ()
+write_answer input = case answer input of
+  Left problem ⇒ do
+    putStrLn problem
+    exitFailure
+  Right result ⇒ do
+    written ← fPutStrLn stdout result
+    case written of
+      Left _ ⇒ exitFailure
+      Right () ⇒ pure ()
+
+main : IO ()
+main = do
+  args ← getArgs
+  case args of
+    [_, input, "--diagnostics", path] ⇒ do
+      write_answer input
+      report ← diagnostics path
+      case report of
+        Left _ ⇒ exitFailure
+        Right text ⇒ do
+          written ← fPutStrLn stderr text
+          case written of
+            Left _ ⇒ exitFailure
+            Right () ⇒ pure ()
+    [_, input] ⇒ write_answer input
+    _ ⇒ do
+      putStrLn "usage: readiness-cli INTEGER [--diagnostics PATH]"
+      exitFailure

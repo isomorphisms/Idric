@@ -1,0 +1,14 @@
+module ReaderLater
+import Readiness
+
+export
+reader_work : Preference → List Work
+reader_work chart_preference =
+  [Work_item "lua" ["platform"] Infer,
+   Work_item "checked_dex" ["platform"] Infer,
+   Work_item "application" ["lua", "checked_dex"] Infer,
+   Work_item "checked_restore" ["application"] Infer,
+   Work_item "render_chart" ["checked_restore"] Infer,
+   Work_item "chart_view" ["render_chart", "platform", "font"] Infer,
+   Work_item "chart_actions" ["chart_view"] chart_preference,
+   Work_item "dictionary" ["application"] On_demand]

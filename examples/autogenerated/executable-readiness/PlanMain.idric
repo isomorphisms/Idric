@@ -1,0 +1,29 @@
+module PlanMain
+import Data.List
+import Data.Foldable
+import Readiness
+import ReaderFirst
+import ReaderLater
+import CliFirst
+import CliLater
+
+fixtures : List (Text, Intent)
+fixtures =
+  [("reader", Executable_intent "shell" (shell_work ++ reader_work After_first_result)),
+   ("reader-override", Executable_intent "chart_actions" (shell_work ++ reader_work Infer)),
+   ("cli", Executable_intent "write_answer" (answer_work ++ diagnostic_work)),
+   ("first-conflict", Executable_intent "chart_actions" (shell_work ++ reader_work After_first_result)),
+   ("transitive-first-conflict", Executable_intent "out" [Work_item "out" ["mid"] Infer, Work_item "mid" ["x"] Infer, Work_item "x" [] On_demand]),
+   ("after-conflict", Executable_intent "out" [Work_item "out" [] Infer, Work_item "later" ["x"] After_first_result, Work_item "x" [] On_demand]),
+   ("cycle", Executable_intent "out" [Work_item "out" [] Infer, Work_item "a" ["b"] On_demand, Work_item "b" ["a"] On_demand]),
+   ("missing", Executable_intent "out" [Work_item "out" ["ghost"] Infer]),
+   ("duplicate", Executable_intent "out" [Work_item "out" [] Infer, Work_item "out" [] Infer]),
+   ("unknown-root", Executable_intent "absent" [Work_item "out" [] Infer])]
+
+report : (Text, Intent) → List Text
+report (label, intent) = case plan intent of
+  Left problem ⇒ [label ++ "\tERROR\t" ++ problem]
+  Right rows ⇒ map (\row ⇒ label ++ "\t" ++ row) rows
+
+main : IO ()
+main = traverse_ putStrLn (concatMap report fixtures)

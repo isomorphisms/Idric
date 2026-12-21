@@ -1,0 +1,13 @@
+module DisplayBoundary
+
+public export
+data Boundary = Constructed | Observed
+
+public export
+data DisplayReceipt : Boundary → Type where
+  View_constructed : DisplayReceipt Constructed
+  Display_observed : DisplayReceipt Observed
+
+export
+allow_after_display : DisplayReceipt Observed → Text
+allow_after_display Display_observed = "after-display work eligible"

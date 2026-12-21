@@ -1,0 +1,92 @@
+module Readiness
+
+import Data.List
+import Data.Text
+
+public export
+data Preference = Infer | After_first_result | On_demand
+
+public export
+record Work where
+  constructor Work_item
+  work_name : Text
+  prerequisites : List Text
+  preference : Preference
+
+public export
+record Intent where
+  constructor Executable_intent
+  first_result : Text
+  work : List Work
+
+names : List Work → List Text
+names = map work_name
+
+unique : List Text → Bool
+unique [] = True
+unique (x :: xs) = not (elem x xs) && unique xs
+
+all_known : List Text → List Work → Bool
+all_known known jobs = all (\job ⇒ all (\name ⇒ elem name known) job.prerequisites) jobs
+
+ready : List Text → Work → Bool
+ready done job = all (\name ⇒ elem name done) job.prerequisites
+
+-- Stable topological order. Stop on a cycle instead of inventing precedence.
+order : Number → List Text → List Work → Either Text (List Work)
+order _ _ [] = Right []
+order Z _ _ = Left "cycle"
+order (S fuel) done pending = case find (ready done) pending of
+  Nothing ⇒ Left "cycle"
+  Just job ⇒ map (job ::) (order fuel (job.work_name :: done)
+    (filter (\other ⇒ not (other.work_name ≟ job.work_name)) pending))
+
+add_name : List Text → Text → List Text
+add_name names name = if elem name names then names else name :: names
+
+expand : List Work → List Text → List Text
+expand jobs selected = foldl add_name selected
+  (concatMap prerequisites (filter (\job ⇒ elem job.work_name selected) jobs))
+
+closure : Number → List Work → List Text → List Text
+closure Z jobs selected = selected
+closure (S fuel) jobs selected = closure fuel jobs (expand jobs selected)
+
+after : Work → Bool
+after job = case job.preference of
+  After_first_result ⇒ True
+  _ ⇒ False
+
+demand : Work → Bool
+demand job = case job.preference of
+  On_demand ⇒ True
+  _ ⇒ False
+
+first_member : List Text → Work → Bool
+first_member first job = elem job.work_name first
+
+row : Text → Work → Text
+row phase job = phase ++ "\t" ++ job.work_name
+
+export
+plan : Intent → Either Text (List Text)
+plan intent =
+  let jobs = intent.work
+      known = names jobs
+      fuel = length jobs
+      first = closure fuel jobs [intent.first_result]
+      later = closure fuel jobs (names (filter after jobs)) in
+  if not (unique known) then Left "duplicate-name"
+  else if not (elem intent.first_result known) || not (all_known known jobs)
+    then Left "unknown-name"
+  else case order fuel [] jobs of
+    Left problem ⇒ Left problem
+    Right ordered ⇒
+      if any (\job ⇒ first_member first job && (after job || demand job)) jobs
+        then Left "first-result-conflict"
+      else if any (\job ⇒ elem job.work_name later && demand job) jobs
+        then Left "after-result-conflict"
+      else let early = filter (first_member first) ordered
+               deferred = filter (\job ⇒ not (first_member first job) && elem job.work_name later) ordered
+               requested = filter (\job ⇒ not (first_member first job) && not (elem job.work_name later)) ordered in
+           Right (map (row "first") early ++ map (row "after") deferred ++ map (row "demand") requested)

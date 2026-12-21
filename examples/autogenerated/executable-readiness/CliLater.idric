@@ -1,0 +1,11 @@
+module CliLater
+import Readiness
+import System.File
+
+export
+diagnostics : Text → IO (Either FileError Text)
+diagnostics path = readFile path
+
+export
+diagnostic_work : List Work
+diagnostic_work = [Work_item "diagnostics" ["arguments"] On_demand]

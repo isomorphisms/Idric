@@ -1,0 +1,12 @@
+module ReaderFirst
+import Readiness
+
+export
+first_screen : Text
+first_screen = "Chord Changes: import a plain-text chord chart, then transpose it without changing the source. Restoring your library."
+
+export
+shell_work : List Work
+shell_work = [Work_item "platform" [] Infer,
+              Work_item "font" [] Infer,
+              Work_item "shell" ["platform", "font"] Infer]
