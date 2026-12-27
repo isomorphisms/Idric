@@ -1,7 +1,9 @@
 set -e
 . ../../../testutils.sh
 
-run Main.idric
+# The shared run helper pipes the compiler through clean_names, hiding its status.
+"$idris2" --no-banner --console-width 0 --no-color --cg chez -o builtin-division Main.idric
+./build/exec/builtin-division
 
 # Compile the proposed exact-integer model separately from the inherited operator.
 model=build/signed-ordinary-division
@@ -38,3 +40,7 @@ done
         echo
     done
 )
+
+# Test.Golden compares stdout only. A witness can print its expected line and
+# still fail. Only successful completion of every process earns this line.
+printf '%s\n' 'PASS every division process exited successfully'
