@@ -20,7 +20,7 @@ Polymorphic Definition second (A : Type) (outer inner : A) : A := inner.
 | `QuoteIdric.v` | `MetaRocq Run` uses `tmQuoteRecTransp` with opacity respected to quote the **named** `polymorphic_identity`; looks up its real type and body in the quoted environment and prints candidate text + obligations |
 | `IdricEmitterTests.v` | Rocq `Example` statements exercising candidate rendering, de Bruijn scope, and fail-closed treatment of holes, loose references, `Prop` and `SProp` |
 | `expected/RocqBridge.idric` | Handwritten identity candidate, checked separately on the target side |
-| `QuoteProofTerms.v` | Earlier standalone MetaRocq quotation probe (still proposed/unrun), independent of the candidate emitter |
+| `QuoteProofTerms.v` | Standalone MetaRocq quotation probe, independent of the candidate emitter |
 | `QuoteReflexivity.v` | Recursive quotation of an actual Rocq reflexivity proof; expected candidate mapping to Idriç `Refl` with unresolved logical-correspondence obligations |
 | `expected/reflexivity/RocqBridge.idric` | Handwritten expected candidate for the reflexivity proof, checked separately on the target side |
 

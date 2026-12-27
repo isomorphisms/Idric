@@ -1,8 +1,6 @@
-(* Candidate MetaRocq 9.1 quotation driver.
-   Qualification status: UNRUN. Import path, plugin API, recursive quotation,
-   opaque dependencies and universe identities require real Rocq qualification.
-   DO NOT describe successful command execution or complete proof transport
-   without a pinned source/environment receipt and downstream checks. *)
+(* Standalone recursive quotation probe. Success here only checks that
+   MetaRocq can quote these declarations. See qualify.py for the smaller
+   set of translations checked by Idriç. *)
 
 From MetaRocq.Template Require Import Loader.
 Require Import ProofTerms.

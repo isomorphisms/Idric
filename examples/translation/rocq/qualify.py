@@ -52,18 +52,18 @@ def extract(transcript, declaration):
         raise ValueError("missing, repeated or contaminated quotation")
     source, obligations = match.groups()
     lines = obligations.decode().splitlines()
-    universe = r"Transport and validate Rocq universe sort Type\(.+\) in the Idriç checker"
+    universe = re.escape("Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker")
     patterns = [universe]
     if declaration == "reflexive_for_every_type":
         equality = re.escape("Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: "
                              "prove the constructor, elimination and reduction correspondence")
-        patterns += [equality, "Rocq equality instance: *.*", universe, equality,
-                     "Rocq eq_refl instance: *.*"]
+        patterns += [equality, re.escape("Rocq equality instance: @{[(lvar0)]}"), universe, equality,
+                     re.escape("Rocq eq_refl instance: @{[(lvar0)]}")]
     else:
         patterns += [universe]
     patterns += [
         re.escape("Rocq named declaration: ProofTerms." + declaration),
-        "Rocq universe instance: @[{].+[}]",
+        r"Rocq universe instance: @\{\[Quote(?:Selector[12]|Idric|Reflexivity)\.[0-9]+\]\}",
         "Rocq global and local universe constraints, opacity, and dependency closure require independent validation",
         "Generated Idriç source must pass its own checker; translation does not certify logical preservation",
     ]

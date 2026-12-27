@@ -135,7 +135,7 @@ The checked input corpus should develop into a meaningful mathematical testbed, 
 - checked Idriç output demonstrating import, module/dependency mapping, semantic conventions, and (when appropriate) runtime behavior;
 - larger theorems, leading eventually to Dirichlet characters, arithmetic identities and Euler-product formalization.
 
-The experimental Rocq quotation and Gallina candidate emitter live under `examples/translation/rocq`. The candidate handles Π, λ, let, de Bruijn variables, application, and a conditional equality/`Refl` mapping, while rejecting unsupported terms with explicit diagnostics and universe/equality obligations. `QuoteIdric.v` and `QuoteReflexivity.v` attempt named recursive quotations. Both have **UNRUN** status; the `.idric` fixtures are handwritten expected texts, not proof of actual quotation, accepted target code, or mathematical correspondence. The bootstrapped Idriç source-acceptance tests `rocq001` and `rocq002` are wired to CI, and remain unverified until their exact checks finish. Expand the tests as implementation establishes real capabilities; do not redefine success to mean source generation alone.
+[The quotation test](../examples/translation/rocq/README.md) checks generated Idriç source for polymorphic identity, reflexivity and two projections of the same type. The projections detect incorrect binder selection even when the resulting function still typechecks. The separate `rocq001` and `rocq002` tests only check handwritten fixtures. Recursive quotation covers more declarations than the emitter translates. The emitter rejects unsupported terms and records open universe and equality obligations for the accepted examples. No correspondence theorem has been proved.
 
 ## Implementation and ownership
 

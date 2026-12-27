@@ -1,5 +1,5 @@
 (* Rocq input, NOT Idris 2 or Idriç source.
-   Qualification status: UNRUN. Pin Rocq before accepting results.
+   See qualify.py for the pinned quotation and target checks.
    Every declaration below is intended to exercise an independent part of
    proof-preserving quotation. Nothing here is an extraction pass. *)
 

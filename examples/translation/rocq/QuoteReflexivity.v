@@ -1,6 +1,6 @@
 (* Source proof is quoted before erasure. Its candidate Idriç proof text is
    generated with the equality interpretation recorded as an open obligation.
-   UNRUN until pinned Rocq 9.1 / MetaRocq 9.1 qualification. *)
+   See qualify.py for the exact checks. *)
 
 From MetaRocq.Utils Require Import utils.
 From MetaRocq.Template Require Import Loader TemplateMonad.

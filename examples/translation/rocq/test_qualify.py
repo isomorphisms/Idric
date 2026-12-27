@@ -17,10 +17,10 @@ class Controls(unittest.TestCase):
         self.declaration = "polymorphic_identity"
         self.transcript = (b"IDRIC_SOURCE_BEGIN\n" + self.source + """IDRIC_SOURCE_END
 IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN
-Transport and validate Rocq universe sort Type(u) in the Idriç checker
-Transport and validate Rocq universe sort Type(u) in the Idriç checker
+Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker
+Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker
 Rocq named declaration: ProofTerms.polymorphic_identity
-Rocq universe instance: @{u}
+Rocq universe instance: @{[QuoteIdric.92]}
 Rocq global and local universe constraints, opacity, and dependency closure require independent validation
 Generated Idriç source must pass its own checker; translation does not certify logical preservation
 IDRIC_UNRESOLVED_OBLIGATIONS_END
@@ -34,9 +34,26 @@ IDRIC_UNRESOLVED_OBLIGATIONS_END
                      self.transcript.replace(b"require independent validation", b"proved"),
                      self.transcript.replace(b"UNRESOLVED", b"DISCHARGED"),
                      self.transcript.replace(b"polymorphic_identity", b"wrong_root"),
-                     self.transcript.replace(b"Type(u)", b"")):
+                     self.transcript.replace(b"Type([(lvar0)])", b"")):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 extract(data)
+
+    def test_equality_needs_both_interpretations_and_instances(self):
+        declaration = "reflexive_for_every_type"
+        correspondence = ("Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: "
+                          "prove the constructor, elimination and reduction correspondence\n").encode()
+        lines = self.transcript.replace(b"polymorphic_identity", declaration.encode()).splitlines(True)
+        start = lines.index(b"IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN\n") + 1
+        for offset, name in ((2, b"eq_refl"), (1, b"equality")):
+            lines[start + offset:start + offset] = [
+                correspondence, b"Rocq " + name + b" instance: @{[(lvar0)]}\n"]
+        transcript = b"".join(lines)
+        qualify.extract(transcript, declaration)
+        for mutation in (transcript.replace(correspondence, b"", 1),
+                         transcript.replace(b"@{[(lvar0)]}", b"discharged"),
+                         transcript.replace(b"eq_refl instance", b"equality instance")):
+            with self.assertRaises(ValueError):
+                qualify.extract(mutation, declaration)
 
     def test_canned_identity_cannot_pass_for_changed_input(self):
         with patch.object(qualify, "compile_rocq", return_value=self.transcript), \
