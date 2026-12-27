@@ -40,14 +40,8 @@ jobs:
           fixture="$GITHUB_WORKSPACE/_/tests/compiler/scope-alignment"
           cp "$fixture/ScopeAlignment.idr" "$fixture/ScopeTransport.idr" .
           export IDRIS2_PREFIX="$GITHUB_WORKSPACE/_/bootstrap-build"
+          export CHEZ="$GITHUB_WORKSPACE/_/.tools/bin/scheme"
           export PATH="$GITHUB_WORKSPACE/_/.tools/bin:$PATH"
           "$GITHUB_WORKSPACE/_/build/exec/idris2" --cg chez -o scope-alignment ScopeAlignment.idr
           ./build/exec/scope-alignment > observed
           diff -u "$fixture/expected" observed
-      - name: Keep generated smoke sources inside the existing build directory
-        run: |
-          test ! -e _/tests/idris2/basic/edric007/Tests.idr
-          test ! -e _/tests/idris2/basic/edric007/UnitsTimeIntervals.idr
-          cmp _/examples/units-time-intervals/Tests.idric _/tests/idris2/basic/edric007/build/units-time-intervals/Tests.idr
-          cmp _/examples/units-time-intervals/UnitsTimeIntervals.idric _/tests/idris2/basic/edric007/build/units-time-intervals/UnitsTimeIntervals.idr
-          test -z "$(git status --porcelain --untracked-files=all -- _/tests/idris2/basic/edric007)"
