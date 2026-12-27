@@ -64,6 +64,12 @@ if scheme_is_threaded "$scheme_link"; then
     exit 0
 fi
 
+host_system=$(uname -s)
+if [ "$host_system" = NetBSD ]; then
+    [ "$(id -u)" -ne 0 ] || fail 'use an unprivileged NetBSD account'
+    [ "$(uname -m)" = amd64 ] || fail 'the NetBSD bootstrap requires amd64'
+fi
+
 mkdir -p "$cache_dir" "$toolchain_dir/src" "$toolchain_dir/build" "$bin_dir"
 
 if [ "${CHEZ_ARCHIVE:-}" != '' ]; then
@@ -81,9 +87,12 @@ rm -rf "$source_dir" "$build_dir" "$prefix"
 unpack_dir="$toolchain_dir/src/.ChezScheme-${chez_version}.unpack"
 rm -rf "$unpack_dir"
 mkdir -p "$unpack_dir" "$build_dir"
- # Extraction runs as the ordinary user into a private directory. NetBSD tar
-# does not require GNU tar's --no-same-owner option.
-tar -xzf "$archive" -C "$unpack_dir"
+if [ "$host_system" = NetBSD ]; then
+    # NetBSD tar extracts as the invoking user. Do not restore archive owners.
+    tar -xzf "$archive" -C "$unpack_dir"
+else
+    tar --no-same-owner -xzf "$archive" -C "$unpack_dir"
+fi
 
 extracted_source=''
 for candidate in "$unpack_dir"/*; do
@@ -109,12 +118,25 @@ fi
     cd "$build_dir"
     set -- --threads --disable-x11 --disable-curses --as-is \
         --installprefix="$prefix"
-    if [ "$(uname -s)" = NetBSD ]; then
-        # NetBSD's paxctl may not be available to unprivileged SDF accounts.
-        # Use Chez's supported W^X cooperation instead of disabling protection.
-        set -- "$@" --enable-wx
+    if [ "$host_system" = NetBSD ]; then
+        # Chez 10.4.1 selects its page-write brackets via c/version.h.
+        # Append the definition without replacing configure's thread flags.
+        set -- "$@" CFLAGS+=-DWRITE_XOR_EXECUTE_CODE
     fi
     "$source_dir/configure" "$@"
+    if [ "$host_system" = NetBSD ]; then
+        # Only adjust the known amd64 configuration in this private build.
+        # Keep host memory protections intact. If they prevent Scheme from
+        # running, the build or threaded smoke must fail.
+        config=ta6nb/Mf-config
+        grep -Fxq 'm=ta6nb' "$config" &&
+        grep -Eq '^CFLAGS=.*[[:space:]=]-DWRITE_XOR_EXECUTE_CODE([[:space:]]|$)' "$config" &&
+        grep -Fxq 'exePostStep=paxctl +m' "$config" ||
+            fail 'unexpected threaded NetBSD/amd64 Chez configuration'
+        sed 's/^exePostStep=paxctl +m$/exePostStep=:/' "$config" > "$config.new"
+        grep -Fxq 'exePostStep=:' "$config.new" || fail 'could not select the default post-link step'
+        mv "$config.new" "$config"
+    fi
     "$make_command" -j"$jobs"
     "$make_command" install
 )
