@@ -15,9 +15,7 @@ MetaRocq Run (
   | IdricRejected reason =>
       tmFail ("Rocq → Idriç reflexivity translation blocked: " ^ reason)
   | IdricCandidate source obligations =>
-      tmMsg "IDRIC_SOURCE_BEGIN" ;;
-      tmMsg source ;;
-      tmMsg "IDRIC_SOURCE_END" ;;
+      tmMsg ("IDRIC_SOURCE_BEGIN" ^ nl ^ source ^ "IDRIC_SOURCE_END") ;;
       tmMsg "IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN" ;;
       tmMsg (display_obligations obligations) ;;
       tmMsg "IDRIC_UNRESOLVED_OBLIGATIONS_END"

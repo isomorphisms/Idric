@@ -4,7 +4,14 @@
 
 ## Implementation state
 
-**Source committed; compilation UNRUN.** This is not yet a proved or fully functioning Rocq→Idriç compiler.
+The [translation job](../../../.github/workflows/rocq-translation.yml) checks four generated Idriç files. The two functions below have identical types. A translator that always selects the innermost variable can pass a typecheck and still get the first function wrong.
+
+```coq
+Polymorphic Definition first (A : Type) (outer inner : A) : A := outer.
+Polymorphic Definition second (A : Type) (outer inner : A) : A := inner.
+```
+
+[qualify.py](qualify.py) gives these declarations fresh names on each run and checks that the equations end in `bound_1` and `bound_2` respectively. It also quotes identity and reflexivity. The two handwritten files serve only as byte comparisons in this job.
 
 | File | Role |
 | --- | --- |
@@ -23,51 +30,27 @@ Current supported term shapes: locally bound variables, dependent Π-types, lamb
 
 These are explicit **current implementation limits**, not the intended eventual scope of Idriç or the emitter.
 
-## Building the Rocq side
+## Reproduce the check
 
-The API reference is [MetaRocq 9.1 at 23018834b4](https://github.com/MetaRocq/metarocq/tree/23018834b4b903a781da06b3b4db333fdc01b56a). Use this revision with Rocq 9.1. Its Template AST represents sorts with `tUniv`. Both candidate quotations request transparent bodies only. The key for equality is the structured kernel name and inductive index, since distinct module paths can print alike. The current work has not executed the following commands in such an environment; treat them as an acceptance procedure to be qualified, not receipts.
+Use the Linux setup in [rocq-translation.yml](../../../.github/workflows/rocq-translation.yml). It builds OCaml 4.14.2, Rocq 9.1.1, Stdlib 9.0.0 (required by the Coq compatibility package), Equations 1.3.1+9.1 and the Utils, Common and Template packages from [one MetaRocq commit](https://github.com/MetaRocq/metarocq/tree/23018834b4b903a781da06b3b4db333fdc01b56a). The [package list](opam-packages.txt) fixes the dependency versions. The opam index itself is live. Use a clean checkout and the Idriç bootstrap from that checkout. The executable is named `_/build/exec/idris2`.
 
-From this directory, with MetaRocq available on Rocq's load path:
+With the qualification switch installed and the bootstrap finished, set `IDRIC_ROOT` to the absolute checkout path. The output directory must be new.
 
 ```sh
-rocq compile ProofTerms.v
-rocq compile IdricEmitter.v
-rocq compile IdricEmitterTests.v
-rocq compile QuoteIdric.v
-rocq compile QuoteReflexivity.v
+bridge="${IDRIC_ROOT:?}/examples/translation/rocq"
+python3 -B -m unittest discover -s "$bridge" -v
+opam exec --switch=qualification -- python3 "$bridge/qualify.py" "$(mktemp -d)/translation"
 ```
 
-The commands must be run with a consistent `-Q`/`-R` logical load path or project file appropriate to the pinned installation. The `Require Import`s in the local files assume that this directory is mapped into Rocq's load path. If the first commands fail, record the exact failure rather than assuming compatibility.
+## Interpreting the result
 
-The `QuoteIdric.v` transcript deliberately labels:
+1. Rocq compiles the copied declarations, emitter and Gallina examples in a fresh directory. [QuoteRejections.v](QuoteRejections.v) must successfully quote a sealed definition, an axiom, a reference to the axiom, `Prop` and `SProp`. Each must yield its exact refusal. A failed plugin invocation cannot count as a refusal.
+2. Each positive quotation must produce exactly one source region and one complete unresolved-obligations region on stdout. The checker input comes directly from the source capture. Each case has its own directory and build cache. The checker must also reject a separate copy with an undefined witness and name that witness.
+3. The job retains the actual inputs, raw streams, command exits, open obligations and compiler hashes. Only a complete run writes `checked.json`. The selector names vary and the retained inputs allow inspection of the exact run. This detects stale output and ordinary fixture substitution. It assumes a trusted build and runner.
+4. Every universe and equality correspondence remains open. Acceptance establishes syntax and target typechecking for these examples. It gives no proof of semantic preservation, assumption closure or universe consistency.
 
-```text
-IDRIC_SOURCE_BEGIN
-... proposed .idric source ...
-IDRIC_SOURCE_END
-IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN
-... source/target semantic obligations ...
-IDRIC_UNRESOLVED_OBLIGATIONS_END
-```
+The historical `rocq001` and `rocq002` cases exercise only the target fixtures. [ai-ci #447](https://github.com/isomorphisms/ai-ci/issues/447) records how normalized output can hide a failed process. [test_qualify.py](test_qualify.py) checks failures independently of the inherited golden runner.
 
-**Do not treat this transcript as an automatic safe file exporter.** Before automating extraction of the marked source region, inspect Rocq's actual output framing, enforce exactly one balanced marked region, preserve all obligations as an inseparable receipt, and reject unexpected text. Forbid overwriting existing source before the transcript is validated.
+## Remaining work
 
-## Checking the Idriç target
-
-The `rocq001` and `rocq002` test harness cases and the existing Idriç CI build workflow also typecheck the **handwritten expected candidate** files separately. These tests may pass even while Rocq quotation and source/target preservation are blocked.
-
-Only after quotation has actually succeeded:
-
-1. Compare the marked Idriç source text with `expected/RocqBridge.idric` for identity or `expected/reflexivity/RocqBridge.idric` for reflexivity. If generated source differs, investigate rather than rewrite the handwritten golden just to make it pass.
-2. Check the actual generated `.idric` file using the pinned **Idriç compiler** on branch `Idriç` or an explicit integration revision, not a substitute upstream Idris 2 checker.
-3. Audit the quoted global context, required dependency closure, source axioms, opacity, universe polymorphism, and binder relevance. The existing emitter records obligations but **does not discharge** them.
-4. Separately establish whichever semantic correspondence theorem is claimed. An Idriç typecheck of proposed output is not equivalent to preserving Rocq's kernel proof.
-5. Bind every source, plugin, emitter, Idriç and output revision plus the actual stages and exits into a Flexible Pipes / ai-ci acceptance receipt.
-
-The two handwritten targets typechecked locally with the packaged Linux x86-64 Idriç compiler at `5601ad395c852602f680c953903ddfb019b6ae7f`. Both harnesses use the compiler exit status directly. Substituting a failing command must suppress the success line and fail the case. No Rocq quotation, generated source or preservation result follows from these checks.
-
-## Negative cases to expand
-
-The pure emitter tests currently reject `Prop`/`SProp` sort collapse, unresolved existential holes, unmatched globals, and out-of-scope de Bruijn indices. Future qualification needs end-to-end fixtures for axioms, `Qed` opacity, incomplete dependencies, universe mismatch, equality elimination, dependent pattern matching, induction, guarded/coinductive recursion, and the larger mathematical library corpus, including Dirichlet characters and Euler-product arguments.
-
-All source files are additional groundwork for **one** destination, Idriç. No extra Idris 2, Oodriç, Adriç or Odriç output adapters are planned.
+Qualify universe mismatch, equality elimination, dependent pattern matching, induction and guarded recursion. A preservation claim would additionally require an interpretation of the source environment, proof of the correspondence and independent review of the evidence.
