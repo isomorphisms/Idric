@@ -3,12 +3,12 @@
    correspondence between Rocq and Idriç. *)
 
 From MetaRocq.Utils Require Import utils.
-From MetaRocq.Common Require Import Universes BasicAst.
+From MetaRocq.Common Require Import Kernames Universes BasicAst.
 From MetaRocq.Template Require Import Ast.
 Require Import IdricEmitter.
 
 Definition example_quoted_identity : Ast.term :=
-  tLambda (mkBindAnn nAnon Relevant) (tSort Sort.type0)
+  tLambda (mkBindAnn nAnon Relevant) (tUniv Universe.type0)
     (tLambda (mkBindAnn nAnon Relevant) (tRel 0) (tRel 0)).
 
 Example binder_names_track_de_bruijn_indices :
@@ -39,21 +39,21 @@ Example existential_holes_reject :
 Proof. exact I. Qed.
 
 Example prop_is_not_implicitly_a_type :
-  match render_quoted_term 4 [] (tSort sProp) with
+  match render_quoted_term 4 [] (tUniv uProp) with
   | IdricRejected _ => True
   | IdricCandidate _ _ => False
   end.
 Proof. exact I. Qed.
 
 Example sprop_is_not_implicitly_a_type :
-  match render_quoted_term 4 [] (tSort sSProp) with
+  match render_quoted_term 4 [] (tUniv uSProp) with
   | IdricRejected _ => True
   | IdricCandidate _ _ => False
   end.
 Proof. exact I. Qed.
 
 Example type_carries_a_universe_obligation :
-  match render_quoted_term 4 [] (tSort Sort.type0) with
+  match render_quoted_term 4 [] (tUniv Universe.type0) with
   | IdricCandidate _ (_ :: _) => True
   | _ => False
   end.
@@ -73,6 +73,12 @@ Definition quoted_rocq_equality : inductive :=
 
 Example known_rocq_equality_is_selected :
   is_rocq_equality quoted_rocq_equality = true.
+Proof. reflexivity. Qed.
+
+(* A module component and a file can print alike but denote different names. *)
+Example same_printed_name_is_insufficient :
+  is_rocq_equality
+    (mkInd (MPdot (MPfile ["Init"; "Corelib"]) "Logic", "eq") 0) = false.
 Proof. reflexivity. Qed.
 
 Example reflexivity_emits_a_candidate_with_obligations :

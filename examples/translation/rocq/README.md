@@ -10,12 +10,12 @@
 | --- | --- |
 | `ProofTerms.v` | Rocq source declarations: polymorphic identity, dependent list, equality and recursion examples |
 | `IdricEmitter.v` | Gallina translator from MetaRocq `Ast.term` to candidate Idriç `.idric` text, with explicit obligations/rejections |
-| `QuoteIdric.v` | `MetaRocq Run` uses `tmQuoteRec` to quote the **named** `polymorphic_identity`; looks up its real type and body in the quoted environment and prints candidate text + obligations |
+| `QuoteIdric.v` | `MetaRocq Run` uses `tmQuoteRecTransp` with opacity respected to quote the **named** `polymorphic_identity`; looks up its real type and body in the quoted environment and prints candidate text + obligations |
 | `IdricEmitterTests.v` | Rocq `Example` statements exercising candidate rendering, de Bruijn scope, and fail-closed treatment of holes, loose references, `Prop` and `SProp` |
-| `expected/RocqBridge.idric` | **Handwritten expectation** for the first quotation—not an actually emitted output or checked Idriç compiler result |
+| `expected/RocqBridge.idric` | Handwritten identity candidate, checked separately on the target side |
 | `QuoteProofTerms.v` | Earlier standalone MetaRocq quotation probe (still proposed/unrun), independent of the candidate emitter |
 | `QuoteReflexivity.v` | Recursive quotation of an actual Rocq reflexivity proof; expected candidate mapping to Idriç `Refl` with unresolved logical-correspondence obligations |
-| `expected/reflexivity/RocqBridge.idric` | Handwritten expected candidate for the reflexivity proof, not actually emitted or checked yet |
+| `expected/reflexivity/RocqBridge.idric` | Handwritten expected candidate for the reflexivity proof, checked separately on the target side |
 
 The candidate emission includes explicit obligations for Rocq universe sorts, binder irrelevance, and the equality constructor correspondence. It does **not** silently turn those into proved equivalences.
 
@@ -25,7 +25,7 @@ These are explicit **current implementation limits**, not the intended eventual 
 
 ## Building the Rocq side
 
-Requires a **pinned, matching** Rocq 9.1 and MetaRocq 9.1 development environment. The current work has not executed the following commands in such an environment; treat them as an acceptance procedure to be qualified, not receipts.
+The API reference is [MetaRocq 9.1 at 23018834b4](https://github.com/MetaRocq/metarocq/tree/23018834b4b903a781da06b3b4db333fdc01b56a). Use this revision with Rocq 9.1. Its Template AST represents sorts with `tUniv`. Both candidate quotations request transparent bodies only. The key for equality is the structured kernel name and inductive index, since distinct module paths can print alike. The current work has not executed the following commands in such an environment; treat them as an acceptance procedure to be qualified, not receipts.
 
 From this directory, with MetaRocq available on Rocq's load path:
 
@@ -64,7 +64,7 @@ Only after quotation has actually succeeded:
 4. Separately establish whichever semantic correspondence theorem is claimed. An Idriç typecheck of proposed output is not equivalent to preserving Rocq's kernel proof.
 5. Bind every source, plugin, emitter, Idriç and output revision plus the actual stages and exits into a Flexible Pipes / ai-ci acceptance receipt.
 
-The present authoring environment had no Rocq or Idriç compiler installed and no outbound Git checkout access. Therefore **Rocq compilation, MetaRocq quotation, output comparison, Idriç typechecking, and preservation are UNRUN**. The only checks performed here were source/API inspection and repository-file/diff verification.
+The two handwritten targets typechecked locally with the packaged Linux x86-64 Idriç compiler at `5601ad395c852602f680c953903ddfb019b6ae7f`. Both harnesses use the compiler exit status directly. Substituting a failing command must suppress the success line and fail the case. No Rocq quotation, generated source or preservation result follows from these checks.
 
 ## Negative cases to expand
 

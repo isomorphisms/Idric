@@ -56,8 +56,8 @@ Definition generated_binder_name (context : list string) : string :=
 
 Definition is_rocq_equality (source_inductive : inductive) : bool :=
   Nat.eqb (inductive_ind source_inductive) 0 &&
-  (string_of_kername (inductive_mind source_inductive)
-   == "Corelib.Init.Logic.eq").
+  eq_kername (inductive_mind source_inductive)
+             (MPfile ["Logic"; "Init"; "Corelib"], "eq").
 
 Definition equality_obligations : list string :=
   ["Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: " ^
@@ -88,16 +88,19 @@ Fixpoint render_quoted_term
                        ("Out-of-scope Rocq de Bruijn index " ^ string_of_nat index)
           end
 
-      | tSort (sType universe) =>
-          IdricCandidate "Type"
-            ["Transport and validate Rocq universe sort " ^
-             string_of_sort (sType universe) ^ " in the Idriç checker"]
-      | tSort sProp =>
-          IdricRejected
-            "Rocq Prop cannot be silently identified with Idriç Type"
-      | tSort sSProp =>
-          IdricRejected
-            "Rocq SProp needs an explicit Idriç logical/irrelevance interpretation"
+      | tUniv universe =>
+          match usort universe with
+          | sType =>
+              IdricCandidate "Type"
+                ["Transport and validate Rocq universe sort " ^
+                 string_of_univ universe ^ " in the Idriç checker"]
+          | sProp =>
+              IdricRejected
+                "Rocq Prop cannot be silently identified with Idriç Type"
+          | sSProp =>
+              IdricRejected
+                "Rocq SProp needs an explicit Idriç logical/irrelevance interpretation"
+          end
 
       | tProd binder domain codomain =>
           let name := generated_binder_name context in
@@ -133,7 +136,7 @@ Fixpoint render_quoted_term
       (* The source equality family has the explicit parameter A, whereas the
          maintained Idriç spelling is proposition-level x = y. The missing
          proof of this mapping is attached as a required obligation. *)
-      | tApp (tInd source_inductive instance) [source_type; left; right] =>
+      | tApp (tInd source_inductive instance) [source_type; lhs; rhs] =>
           if is_rocq_equality source_inductive then
             add_obligations
               ["Rocq equality instance: " ^ print_universe_instance instance]
@@ -141,8 +144,8 @@ Fixpoint render_quoted_term
                 (fun _ rendered_equality => rendered_equality)
                 (render_quoted_term remaining context source_type)
                 (emission_for_equality
-                  (render_quoted_term remaining context left)
-                  (render_quoted_term remaining context right)))
+                  (render_quoted_term remaining context lhs)
+                  (render_quoted_term remaining context rhs)))
           else
             IdricRejected
               ("Unmapped Rocq inductive application: " ^

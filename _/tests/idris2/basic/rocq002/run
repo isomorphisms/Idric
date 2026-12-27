@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -e
 
 . ../../../testutils.sh
 
@@ -7,7 +7,8 @@ set -eu
 # Idriç candidate, not the output of a qualified MetaRocq run. Its
 # source/target logical correspondence remains an explicit obligation.
 cp ../../../../../examples/translation/rocq/expected/reflexivity/RocqBridge.idric RocqBridge.idric
-if ! idris2 --check RocqBridge.idric >check.log 2>&1; then
+# The output-normalising pipeline can mask a compiler failure.
+if ! idris2_no_clean --check RocqBridge.idric >check.log 2>&1; then
     cat check.log >&2
     exit 1
 fi

@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -e
 
 . ../../../testutils.sh
 
@@ -7,7 +7,8 @@ set -eu
 # Idriç candidate. It does not claim that a Rocq quotation generated it
 # or that a translation-preservation theorem has been established.
 cp ../../../../../examples/translation/rocq/expected/RocqBridge.idric RocqBridge.idric
-if ! idris2 --check RocqBridge.idric >check.log 2>&1; then
+# The output-normalising pipeline can mask a compiler failure.
+if ! idris2_no_clean --check RocqBridge.idric >check.log 2>&1; then
     cat check.log >&2
     exit 1
 fi

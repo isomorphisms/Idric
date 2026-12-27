@@ -7,10 +7,11 @@ From MetaRocq.Utils Require Import utils.
 From MetaRocq.Template Require Import Loader TemplateMonad.
 
 Require Import ProofTerms IdricEmitter.
-Import MRMonadNotation.
+Import MonadNotation.
+Open Scope monad.
 
 MetaRocq Run (
-  quoted_program <- tmQuoteRec polymorphic_identity ;;
+  quoted_program <- tmQuoteRecTransp polymorphic_identity false ;;
   match render_quoted_definition 512 "quoted_identity" quoted_program with
   | IdricRejected reason =>
       tmFail ("Rocq → Idriç translation blocked: " ^ reason)
