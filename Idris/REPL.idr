@@ -211,7 +211,7 @@ printClause l i (PatClause _ lhsraw rhsraw)
     = do lhs <- pterm $ map defaultKindedName lhsraw -- hack
          rhs <- pterm $ map defaultKindedName rhsraw -- hack
          pure (relit l (pack (replicate i ' ') ++ show lhs ++ " = " ++ show rhs))
-printClause l i (WithClause _ lhsraw rig wvraw prf flags csraw)
+printClause l i (WithClause _ lhsraw rig wvraw with_equality_binding flags csraw)
     = do lhs <- pterm $ map defaultKindedName lhsraw -- hack
          wval <- pterm $ map defaultKindedName wvraw -- hack
          cs <- traverse (printClause l (i + 2)) csraw
@@ -219,7 +219,7 @@ printClause l i (WithClause _ lhsraw rig wvraw prf flags csraw)
                 ++ show lhs
                 ++ " with " ++ showCount rig ++ "(" ++ show wval ++ ")"
                    -- TODO: remove `the` after fix idris-lang/Idris2#3418
-                ++ maybe "" (the (_ -> _) $ \(rg, nm) => " proof " ++ showCount rg ++ show nm) prf
+                ++ maybe "" (the (_ -> _) $ \(rg, nm) => " proof " ++ showCount rg ++ show nm) with_equality_binding
                 ++ "\n")
                ++ showSep "\n" cs)
 printClause l i (ImpossibleClause _ lhsraw)
@@ -801,8 +801,14 @@ compileExp ctm outfile
               | Nothing =>
                    do iputStrLn (reflow "No such code generator available")
                       pure CompilationFailed
-         tm_erased <- prepareExp ctm
-         ok <- compile cg tm_erased outfile
+         defs <- get Ctxt
+         -- A mathematical export inspects its explicitly selected checked
+         -- definition. It must run before prepareExp's erasure and runtime
+         -- compilation; the ordinary executable/ANF paths retain that phase.
+         tm <- if codegen (session (options defs)) == Other "idric-mathematical"
+                  then pure (Erased EmptyFC Placeholder)
+                  else prepareExp ctm
+         ok <- compile cg tm outfile
          maybe (pure CompilationFailed)
                (pure . Compiled)
                ok
