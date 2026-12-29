@@ -26,8 +26,8 @@ cmp "$out/oracle.tsv" "$out/actual.tsv"
 if "$IDRIC" -Werror --check --source-dir "$src" --build-dir "$out/checked" "$src/RejectConstructed.idric" > "$out/negative.log" 2>&1; then
   echo 'contradictory boundary declaration accepted' >&2; exit 1
 fi
-grep -F 'Constructed' "$out/negative.log"
-grep -F 'Observed' "$out/negative.log"
+grep -E 'Mismatch between:.*(Constructed.*Observed|Observed.*Constructed)' "$out/negative.log"
+grep -F 'RejectConstructed:5:' "$out/negative.log"
 printf '42\n' > "$out/cli.expected"
 "$out/CliMain" 41 > "$out/cli.out" 2> "$out/cli.err"
 cmp "$out/cli.expected" "$out/cli.out"; test ! -s "$out/cli.err"

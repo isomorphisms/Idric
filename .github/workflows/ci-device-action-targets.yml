@@ -17,5 +17,28 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
+      - name: Check out the qualified ai-ci source guard
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: isomorphisms/ai-ci
+          ref: 711060503a17d7be9fdc87ff48b789b7af93024e
+          path: _aici-source-guard
+          persist-credentials: false
+
       - name: Require every device action on ARM Linux, x86 Linux, and Android
-        run: sh _/check-device-action-targets.sh
+        id: matrix
+        shell: sh
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: >-
+          sh "$GITHUB_WORKSPACE/_aici-source-guard/source-integrity/run.sh"
+          "$GITHUB_WORKSPACE" "$GITHUB_REPOSITORY" "$EXPECTED_HEAD"
+          "$RUNNER_TEMP/device-target-tracked-source" -- sh _/check-device-action-targets.sh
+
+      - name: Retain the exact tracked-source observations
+        if: always() && (steps.matrix.outcome == 'success' || steps.matrix.outcome == 'failure')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: device-target-source-${{ github.event.pull_request.head.sha || github.sha }}
+          path: ${{ runner.temp }}/device-target-tracked-source/*.tsv
+          if-no-files-found: error
