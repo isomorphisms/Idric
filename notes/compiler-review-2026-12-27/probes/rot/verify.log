@@ -1,0 +1,5 @@
+llvmpipe (LLVM 19.1.7, 256 bits)
+OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1
+fragment e60b3c1ded479337ac757ecbf5684f3a2d0a1c5fc0db7ab0aa02b0114904cd9c
+64 input sets. Max component errors (forward, round trip, identity, rescaling, inverse) [1.5915215001438554e-07, 2.980232238769531e-07, 1.564621925354004e-07, 0, 2.322647638663966e-07]
+Two zero normals invalid on all pages. Wrong order rejected on 64 sets.

@@ -1,0 +1,10 @@
+module SingleArgument
+
+import System
+
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, path] ⇒ if path == "seen" then putChar 'Y' else putChar 'N'
+    _ ⇒ putChar '-'

@@ -1,0 +1,8 @@
+llvmpipe (LLVM 19.1.7, 256 bits)
+OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1
+fragment f725ab5c26fb3d48b64080c239cc22b592e75c162ad0096566a12fe93273e6f5
+gain -4.0 worst absolute byte error 0 red [255, 255, 255, 255, 255, 255, 255, 255, 199, 120, 73, 44, 27, 16, 10, 6]
+gain -1.0 worst absolute byte error 0 red [255, 255, 255, 255, 255, 255, 255, 255, 240, 211, 187, 165, 145, 128, 113, 100]
+gain 0.0 worst absolute byte error 0 red [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+gain 1.0 worst absolute byte error 0 red [100, 113, 128, 145, 165, 187, 211, 240, 255, 255, 255, 255, 255, 255, 255, 255]
+gain 4.0 worst absolute byte error 0 red [6, 10, 16, 27, 44, 73, 120, 199, 255, 255, 255, 255, 255, 255, 255, 255]

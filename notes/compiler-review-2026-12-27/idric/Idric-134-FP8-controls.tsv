@@ -1,0 +1,32 @@
+# Local Idriç FP8 regression evidence
+# Base cfdb86b188d5c1030ec3e7066d2d1da147424842, PR 134 head 8d2277a827023050dd80168a196d50cbadbbcfec, unmodified Prelude.LowPrecision blob 77f66669789cdaa18bf272a06737061e7b023acb.
+# Admitted Linux x86-64 Idriç/Chez compiler from artifact 18003592033. Compiled the changed Prelude modules against the supplied compiler libraries and exercised the edric013 case through the focused Test.Golden harness. No full bootstrap, hosted workflow, physical target, binary32 or native FP8 arithmetic qualification.
+# Healthy conversion oracle matched 3056 exact fractions. Checked all adjacent finite magnitudes in both formats on both sides of each midpoint and at the tie, with both signs and both zero flags, plus large magnitudes, tiny inputs and invalid denominators.
+# SHA256 hashes
+# e779d65a972b92ef27c28fb81b323499a48cedc70607faaae3c88d64cb4fbca5  ../fp8-local/Idric-134-FP8-22c55e8.patch
+# 2c409d69054fb2b15af156823ac98a8cd9676db9059e8631d715803fc98b8d0c  Idric-134-FP8-cfdb86b1.patch
+# 4bc5e9eb08091b85dae543d9f38f74969502d27e7807fac94c7c4326168e8dfc  Idric-134-negative-underflow.patch
+# b3365ac776725ddfb9f07bdec77f30b8a10f838141bcabb4bcc4acb2cace4eed  diagnostic134/runtime.zip
+# f92612215e9d120a932a07d6fbaad14c3f94181b65dee9822403dfc946d91db1  diagnostic134/benchmark.tsv
+# bf08193609af6d438e8544f233a89295092719bda9729c5d4b62a495d11e76f5  diagnostic134/actual.txt
+# previous = prior local patch on cfdb86b1, underflow = prior plus underflow-only delta, combined = replacement.
+# negative-underflow drops the sign when a negative nonzero numerator rounds to zero. precision changes the strict distance comparison to left*1048577 < right*1048576. negative_overflow discards the sign past 57344. flag applies the negative-zero flag to nonzero inputs.
+# decoder drops E4M3 code 2. exit returns 1 after all expected numbers. accept makes the negative fixture type-correct. diagnostic produces an unrelated unknown-name error.
+candidate_case	Test.Golden_exit	stdout_lines	false_lines
+previous-exit	0	35	
+previous-flag	0	35	
+previous-healthy	0	35	
+previous-negative-underflow	0	35	
+previous-negative_overflow	0	35	
+previous-precision	0	35	
+underflow-healthy	0	35	
+underflow-negative-underflow	1	35	25,27
+combined-accept	1	34	
+combined-decoder	1	35	16
+combined-diagnostic	1	34	
+combined-exit	1	34	
+combined-flag	1	35	31,32
+combined-healthy	0	35	
+combined-negative-underflow	1	35	25,27
+combined-negative_overflow	1	35	29,30
+combined-precision	1	35	21,23

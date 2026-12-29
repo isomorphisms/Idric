@@ -1,0 +1,25 @@
+llvmpipe (LLVM 19.1.7, 256 bits)
+OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1
+fragment f725ab5c26fb3d48b64080c239cc22b592e75c162ad0096566a12fe93273e6f5
+gain -4.0 worst absolute byte error 0 red [255, 255, 255, 255, 255, 255, 255, 255, 199, 120, 73, 44, 27, 16, 10, 6]
+gain -1.0 worst absolute byte error 0 red [255, 255, 255, 255, 255, 255, 255, 255, 240, 211, 187, 165, 145, 128, 113, 100]
+gain 0.0 worst absolute byte error 0 red [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+gain 1.0 worst absolute byte error 0 red [100, 113, 128, 145, 165, 187, 211, 240, 255, 255, 255, 255, 255, 255, 255, 255]
+gain 4.0 worst absolute byte error 0 red [6, 10, 16, 27, 44, 73, 120, 199, 255, 255, 255, 255, 255, 255, 255, 255]
+llvmpipe (LLVM 19.1.7, 256 bits)
+OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1
+fragment e60b3c1ded479337ac757ecbf5684f3a2d0a1c5fc0db7ab0aa02b0114904cd9c
+64 input sets. Max component errors (forward, round trip, identity, rescaling, inverse) [1.5915215001438554e-07, 2.980232238769531e-07, 1.564621925354004e-07, 0, 2.322647638663966e-07]
+Two zero normals invalid on all pages. Wrong order rejected on 64 sets.
+linux-x86_64 arguments/SingleList UnsupportedError: recursive_call: SingleList.main -> SingleList.{main:3} -> System.{getArgs:17} -> Prelude.Types.rangeFromTo -> Prelude.Types.takeUntil -> Prelude.Types.takeUntil
+netbsd-x86_64 arguments/SingleList UnsupportedError: recursive_call: SingleList.main -> SingleList.{main:3} -> System.{getArgs:17} -> Prelude.Types.rangeFromTo -> Prelude.Types.takeUntil -> Prelude.Types.takeUntil
+linux-x86_64 arguments/SingleArgument UnsupportedError: recursive_call: SingleArgument.main -> SingleArgument.{main:3} -> System.{getArgs:17} -> Prelude.Types.rangeFromTo -> Prelude.Types.takeUntil -> Prelude.Types.takeUntil
+netbsd-x86_64 arguments/SingleArgument UnsupportedError: recursive_call: SingleArgument.main -> SingleArgument.{main:3} -> System.{getArgs:17} -> Prelude.Types.rangeFromTo -> Prelude.Types.takeUntil -> Prelude.Types.takeUntil
+linux-x86_64 arguments/SingleByIndex 67c02cdc7df4f0fd46af8038a1efce569f77ed4081756a3a4772019bcaab21b1
+netbsd-x86_64 arguments/SingleByIndex 3b760cc3dd06ddf3926bf4da19b7946e7a88cd9ff5b283a4be2761ee4d4ac79c
+linux-x86_64 chain/NativeDivision 10df5a39d70baa0485ca81a5ca788dacd0b2248f08693f05533b43e61b1f8448
+netbsd-x86_64 chain/NativeDivision 94cf64c9137b2d899792c042780b2d113c2b76c0098221853fed90ce186201db
+linux-x86_64 chain-mutant/NativeDivision ac159d8394a354b262e07835dff3a8e7e8f238c408f1f95cb741fda22e38a397
+netbsd-x86_64 chain-mutant/NativeDivision da89d2ff0103556c0aaea389d3373c219a72663435629ad99a1ede1faa7f69f6
+PASS native Linux behavior, NetBSD generation and known getArgs rejection
+PASS Mesa software shader checks

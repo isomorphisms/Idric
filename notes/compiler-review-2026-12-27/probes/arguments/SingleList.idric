@@ -1,0 +1,10 @@
+module SingleList
+
+import System
+
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, _] ⇒ putChar 'Y'
+    _ ⇒ putChar '-'

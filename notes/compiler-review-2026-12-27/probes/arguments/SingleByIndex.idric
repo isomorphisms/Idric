@@ -1,0 +1,20 @@
+module SingleByIndex
+
+%foreign "scheme:blodwen-arg-count"
+         "C:idris2_getArgCount, libidris2_support, idris_support.h"
+         "node:lambda:() => process.argv.length - 1"
+argument_count : PrimIO Int
+
+%foreign "scheme:blodwen-arg"
+         "C:idris2_getArg, libidris2_support, idris_support.h"
+         "node:lambda:n => process.argv[n + 1]"
+argument_at : Int → PrimIO String
+
+main : IO ()
+main = do
+  count ← primIO argument_count
+  if count == 2
+    then do
+      name ← primIO (argument_at 1)
+      if name == "seen" then putChar 'Y' else putChar 'N'
+    else putChar '-'

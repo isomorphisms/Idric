@@ -1,0 +1,23 @@
+module Diagnostic
+
+import System
+import Prelude.LowPrecision
+
+report : Maybe Bits8 → IO ()
+report Nothing = putStrLn "-"
+report (Just code) = printLn code
+
+check : List String → IO ()
+check [] = pure ()
+check (which :: sign :: n :: d :: rest) = do
+  if which ≟ "4"
+    then report (map e4m3_code (e4m3_from_exact_fraction (sign ≟ "-") (cast n) (cast d)))
+    else report (map e5m2_code (e5m2_from_exact_fraction (sign ≟ "-") (cast n) (cast d)))
+  check rest
+check _ = exitFailure
+
+main : IO ()
+main = do
+  (_ :: arguments) ← getArgs
+    | [] ⇒ exitFailure
+  check arguments

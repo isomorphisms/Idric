@@ -1,0 +1,8 @@
+# PR 155 head 1261289d3fdfc8e26c40cbb61146e0794654b17f. Admitted compiler from the same head, hosted run 52177618232, artifact 18004461191. Runtime SHA256 77d1c37ef35068addb4c33550dafc0f1d56f8ba5a56347755e6c4d33399f5ae1.
+# control = unchanged, first = builtin-division exits 1 after six expected lines, repaired = WideDivision exits 1 after printing W and newline, token = omitted completion line, wrong = Q instead of W.
+case	runner_status	cmp_status	Test.Golden_status	raw_stdout_bytes	raw_stdout_sha256
+on155/control	0	0	0	328	132f6beda7d338adaf9f35df53601160602bb16db67e62ba2cdbfc559795cd2c
+on155/first	1	1	1	44	98c29c8eeeb4f10f0d62034dcfec7b42e26aecacdf320b8ea7439631e1032f49
+on155/repaired	1	1	1	280	32a3e05325a8310371df52f10b806d0355875293bb614a220c06b2462d3141de
+on155/token	0	1	1	280	32a3e05325a8310371df52f10b806d0355875293bb614a220c06b2462d3141de
+on155/wrong	0	1	1	328	d2908ded7dfd796b15c5fcd43d9419639c45fce6e55852e57aa7898649e4766a
