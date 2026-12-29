@@ -120,6 +120,23 @@ jobs:
       - name: Package dependency separator compatibility
         run: ./edric test --only idris2/pkg/pkg006
 
+      - name: Check a driver against the installed compiler API
+        working-directory: _
+        run: |
+          compiler="$PWD/build/exec/idris2"
+          export IDRIS2_PREFIX="$PWD/bootstrap-build"
+          unset IDRIS2_PATH IDRIS2_PACKAGE_PATH
+          stage=$(mktemp -d)
+          export DESTDIR="$stage"
+          "$compiler" --install idris2api.ipkg
+          installed=$("$compiler" --dump-installdir idris2api.ipkg)
+          test -f "$installed/idris2.ipkg"
+          export IDRIS2_PACKAGE_PATH="${installed%/*}"
+          mkdir -p "$stage/client/Idris"
+          cp "$GITHUB_WORKSPACE/Idris/Main.idr" "$stage/client/Idris/"
+          cd "$stage/client"
+          "$compiler" -p network -p idris2 --check Idris/Main.idr
+
       - name: Inherited Idris prefix fixity compatibility
         run: ./edric test --only idris2/misc/import009
 
