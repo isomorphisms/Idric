@@ -1,0 +1,18 @@
+. ../../../testutils.sh
+
+# Test.Golden reads only stdout, so success needs a final line emitted after
+# both the executable and the precise negative-control diagnostic are checked.
+# --exec can return success after main prints the expected lines and exits 1.
+"$idris2" --no-banner --console-width 0 --no-color --cg chez -o fp8 Main.idric || exit 1
+./build/exec/fp8 || exit 1
+
+if "$idris2" --no-color --console-width 0 --check InvalidFP8Swap.idric > build/invalid-fp8-swap.log 2>&1; then
+  echo 'FAIL: E5M2 implicitly accepted as E4M3' >&2
+  exit 1
+fi
+if ! grep -Fqx 'Mismatch between: E5M2 and E4M3.' build/invalid-fp8-swap.log; then
+  echo 'FAIL: missing E5M2-to-E4M3 mismatch' >&2
+  cat build/invalid-fp8-swap.log >&2
+  exit 1
+fi
+echo 'PASS rejected E5M2 as E4M3'
