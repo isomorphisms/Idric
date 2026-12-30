@@ -46,7 +46,7 @@ def run(directory, label, command, *, rejection=None, env=None):
     return result.stdout
 
 
-def extract(transcript, declaration):
+def extract(transcript, declaration, driver=None):
     match = FRAME.fullmatch(transcript)
     if not match or transcript.count(b"IDRIC_") != 4:
         raise ValueError("missing, repeated or contaminated quotation")
@@ -70,10 +70,12 @@ def extract(transcript, declaration):
     if len(lines) != len(patterns) or any(
             not re.fullmatch(pattern, line) for pattern, line in zip(patterns, lines)):
         raise ValueError(f"unexpected unresolved obligations: {lines}")
+    if driver is not None and not lines[-3].startswith("Rocq universe instance: @{[" + driver + "."):
+        raise ValueError("universe instance belongs to another driver")
     return source, obligations
 
 
-def target(directory, source, compiler=COMPILER):
+def target(directory, source, compiler=COMPILER, *, reduction=None):
     directory.mkdir()
     path = directory / "RocqBridge.idric"
     path.write_bytes(source)
@@ -90,21 +92,59 @@ def target(directory, source, compiler=COMPILER):
     token = b"missing_translation_witness"
     (broken / path.name).write_bytes(source.rsplit(b" = ", 1)[0] + b" = " + token + b"\n")
     run(broken, "reject", command, rejection=token, env=env)
+    if reduction is not None:
+        statements, swapped = reduction
+        # Compile in disjoint directories. The ordinary source and the swapped
+        # selector must both typecheck before testing either reduction.
+        for label, program, expected_error in (
+            ("swapped", swapped, None),
+            ("reduced", source + statements, None),
+            ("swapped_reduced", swapped + statements, b"selector_forward"),
+        ):
+            separate = directory / label
+            separate.mkdir()
+            trial = separate / path.name
+            trial.write_bytes(program)
+            run(separate, "check", command, env=env, rejection=expected_error)
+            if trial.read_bytes() != program:
+                raise ValueError("checker changed reduction fixture")
+
+
+def selector_reduction(name, index, source):
+    """Check both input orders, so neither a constant nor a swapped binder works."""
+    if index not in (1, 2):
+        raise ValueError("unknown selector")
+    token = f"⇒ bound_{index})))\n".encode()
+    if not source.endswith(token):
+        raise ValueError("missing selector body")
+    swapped = source[:-len(token)] + f"⇒ bound_{3-index})))\n".encode()
+    forward, backward = ("True", "False") if index == 1 else ("False", "True")
+    proof = (f"\nselector_forward : (RocqBridge.{name} Bool True False = {forward})\n"
+             "selector_forward = Refl\n"
+             f"\nselector_backward : (RocqBridge.{name} Bool False True = {backward})\n"
+             "selector_backward = Refl\n").encode()
+    return proof, swapped
 
 
 def compile_rocq(directory, name):
     return run(directory, name, ["rocq", "compile", "-q", "-color", "off", name + ".v"])
 
 
-def candidate(directory, driver, declaration, expected):
+def candidate(directory, driver, declaration, expected, selector=None):
     transcript = compile_rocq(directory, driver)
-    source, obligations = extract(transcript, declaration)
+    source, obligations = extract(transcript, declaration, driver)
     if source != expected:
         raise ValueError(f"{driver} emitted unexpected source: {source!r}")
     (directory / (driver + ".open")).write_bytes(obligations)
-    target(directory / driver, source)
-    return dict(driver=driver, source=digest(source), transcript=digest(transcript),
-                open_obligations=digest(obligations))
+    reduction = selector_reduction(declaration, selector, source) if selector is not None else None
+    target(directory / driver, source, reduction=reduction)
+    record = dict(driver=driver, source=digest(source), transcript=digest(transcript),
+                  open_obligations=digest(obligations))
+    if reduction:
+        proof, swapped = reduction
+        record.update(reduction=digest(source + proof), swapped=digest(swapped),
+                      swapped_reduction_rejected=digest(swapped + proof))
+    return record
 
 
 def qualify(directory):
@@ -136,6 +176,10 @@ def qualify(directory):
         with (directory / "ProofTerms.v").open("a") as terms:
             print(f"\nPolymorphic Definition {name} (A : Type) (outer inner : A) : A := {binder}.",
                   file=terms)
+            for left, right in (("true", "false"), ("false", "true")):
+                chosen = left if binder == "outer" else right
+                print(f"Example {name}_when_{left} : {name} bool {left} {right} = {chosen} := eq_refl.",
+                      file=terms)
         driver = "QuoteSelector" + str(index)
         template = (HERE / "QuoteIdric.v").read_text()
         (directory / (driver + ".v")).write_text(
@@ -143,7 +187,7 @@ def qualify(directory):
         expected = (f"module RocqBridge\n\n{name} : (bound_0 : Type) → (bound_1 : bound_0) → "
                     f"(bound_2 : bound_0) → bound_0\n"
                     f"{name} = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ bound_{index})))\n")
-        probes.append((driver, name, expected.encode()))
+        probes.append((driver, name, expected.encode(), index))
     for name in ("ProofTerms", "IdricEmitter", "IdricEmitterTests"):
         compile_rocq(directory, name)
     if compile_rocq(directory, "QuoteRejections") != REJECTIONS:

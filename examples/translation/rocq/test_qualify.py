@@ -38,6 +38,30 @@ IDRIC_UNRESOLVED_OBLIGATIONS_END
             with self.subTest(data=data), self.assertRaises(ValueError):
                 extract(data)
 
+    def test_universe_must_come_from_current_driver(self):
+        qualify.extract(self.transcript, self.declaration, "QuoteIdric")
+        wrong = self.transcript.replace(b"QuoteIdric.92", b"QuoteSelector1.92")
+        with self.assertRaisesRegex(ValueError, "another driver"):
+            qualify.extract(wrong, self.declaration, "QuoteIdric")
+
+    def test_swapped_selector_needs_a_specific_reduction_failure(self):
+        for index in (1, 2):
+            source = (f"pick = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ bound_{index})))\n").encode()
+            checks, swapped = qualify.selector_reduction("pick", index, source)
+            self.assertEqual(qualify.selector_reduction("pick", 3-index, swapped)[1], source)
+            self.assertIn(b"Bool True False = " + (b"True" if index == 1 else b"False"), checks)
+            self.assertIn(b"Bool False True = " + (b"False" if index == 1 else b"True"), checks)
+            directory = self.root / str(index)
+            with patch.object(qualify, "run") as run:
+                qualify.target(directory, source, reduction=(checks, swapped))
+            self.assertEqual([c.kwargs.get("rejection") for c in run.call_args_list],
+                             [None, b"missing_translation_witness", None, None, b"selector_forward"])
+            for test, expected in (("swapped", swapped), ("reduced", source + checks),
+                                   ("swapped_reduced", swapped + checks)):
+                self.assertEqual((directory / test / "RocqBridge.idric").read_bytes(), expected)
+            with self.assertRaisesRegex(ValueError, "missing selector"):
+                qualify.selector_reduction("pick", index, swapped)
+
     def test_equality_needs_both_interpretations_and_instances(self):
         declaration = "reflexive_for_every_type"
         correspondence = ("Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: "
