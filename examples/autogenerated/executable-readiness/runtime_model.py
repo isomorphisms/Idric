@@ -1,6 +1,34 @@
 #!/usr/bin/env python3
-"""Test application-side barrier and generation policy; no Android claims."""
+"""Check the reader model and, when supplied, the actual compiled CLI."""
+import select
+import subprocess
+import sys
 from oracle import fixtures, solve
+
+
+def check_first_answer(executable):
+    # Keep stdin open and empty. Reading diagnostics before emitting the answer
+    # would block. The timeout only bounds a broken test, it is not a speed goal.
+    with subprocess.Popen([executable, '-8', '--diagnostics', '/dev/stdin'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as child:
+        try:
+            for byte in b'-7\n':
+                if not select.select([child.stdout], [], [], 10)[0]:
+                    raise RuntimeError('answer blocked on optional diagnostics')
+                if child.stdout.read(1) != bytes([byte]):
+                    raise RuntimeError('wrong or truncated answer before diagnostics')
+            more, report = child.communicate(b'deferred text', timeout=10)
+            if child.returncode != 0 or more or report != b'deferred text\n':
+                raise RuntimeError((child.returncode, more, report))
+        finally:
+            if child.poll() is None:
+                child.kill()
+    print('answer-before-diagnostics\tPASS')
+
+
+if len(sys.argv) == 2:
+    check_first_answer(sys.argv[1])
 
 class Reader:
     def __init__(self):

@@ -1,11 +1,11 @@
 #!/bin/sh
-# Uses the compiler pinned by Tablature's startup experiment. No fallback.
+# Use the compiler for this checkout. No fallback.
 set -eu
 src=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 : "${IDRIC_REPO:?path to compiler checkout}" "${IDRIC:?absolute executable path}"
 out=${1:?absolute fresh output directory}
 mkdir "$out"
-expected_ref=${IDRIC_EXPECTED_REF:-e7e03fdc896d3740c735c603b5fed792e6172d83}
+expected_ref=${IDRIC_EXPECTED_REF:?expected compiler source revision}
 test "$(git -C "$IDRIC_REPO" rev-parse HEAD)" = "$expected_ref"
 # Record identity; the environment must already have the maintained Chez toolchain.
 "$IDRIC" --version > "$out/compiler-version.txt"
@@ -38,5 +38,5 @@ printf 'diagnostic fixture\n' > "$out/diagnostic.expected"
 cmp "$out/diagnostic.expected" "$out/cli.err"
 if "$out/CliMain" 41 --diagnostics "$out/nonexistent" > "$out/cli.out" 2> "$out/cli.err"; then exit 1; fi
 cmp "$out/cli.expected" "$out/cli.out"
-# This is a process-exit stdout check, not a time-to-observation check.
+python3 -B "$src/runtime_model.py" "$out/CliMain"
 printf 'graph\tPASS\ncontradictory-receipt-typecheck\tREFUSED\ncli\tPASS\n' > "$out/receipt.tsv"

@@ -12,3 +12,17 @@ reader_work chart_preference =
    Work_item "chart_view" ["render_chart", "platform", "font"] Infer,
    Work_item "chart_actions" ["chart_view"] chart_preference,
    Work_item "dictionary" ["application"] On_demand]
+
+-- Searching an existing catalogue needs the titles, not every chart body.
+-- Declare consumers first so that declaration order cannot stand in for readiness.
+export
+search_work : List Work
+search_work =
+  [Work_item "search" ["input", "titles"] Infer,
+   Work_item "open_chart" ["titles", "parse_chart"] On_demand,
+   Work_item "refresh_catalogue" ["titles"] After_first_result,
+   Work_item "parse_chart" ["storage"] Infer,
+   Work_item "titles" ["storage"] Infer,
+   Work_item "input" ["platform"] Infer,
+   Work_item "storage" ["platform"] Infer,
+   Work_item "platform" [] Infer]

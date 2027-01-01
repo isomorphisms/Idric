@@ -63,6 +63,12 @@ def fixtures():
     return {
         'reader': ('shell',reader('after')),
         'reader-override': ('chart_actions',reader('infer')),
+        'search': ('search', [
+            w('search', ['input', 'titles']),
+            w('open_chart', ['titles', 'parse_chart'], 'demand'),
+            w('refresh_catalogue', ['titles'], 'after'),
+            w('parse_chart', ['storage']), w('titles', ['storage']),
+            w('input', ['platform']), w('storage', ['platform']), w('platform')]),
         'cli': ('write_answer',[w('arguments'),w('parse',['arguments']),w('answer',['parse']),w('write_answer',['answer']),w('diagnostics',['arguments'],'demand')]),
         'first-conflict': ('chart_actions',reader('after')),
         'transitive-first-conflict': ('out',[w('out',['mid']),w('mid',['x']),w('x',p='demand')]),

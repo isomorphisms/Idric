@@ -2,7 +2,9 @@
 
 Proposed for [Idriç #164](https://github.com/isomorphisms/Idric/issues/164), following the ordinary module pattern in [#75](https://github.com/isomorphisms/Idric/issues/75). No parser, scheduler, process or compiler changes.
 
-`ReaderFirst`, `ReaderLater`, `CliFirst`, and `CliLater` are narrow imports rather than a universal initialization module. `Readiness.plan` validates ordinary finite named declarations. It is intended to run during a build, not on the production startup path. The graph explicitly models prerequisites; it does not automatically discover them. `PlanMain` exercises the library contract. `CliMain` is a separate real executable source: increment an integer, write the answer, and read diagnostics only when requested. Its first-result contract is a successful stdout write, not receipt by another process (stdio buffering may remain).
+`Readiness.plan` checks declared prerequisites during a build. `PlanMain` exercises the contract using ordinary modules. The programmer specifies what counts as useful. In the search example the reader needs input and song titles before search works. Refresh can wait. Parsing a chart waits until someone opens it. The declarations put consumers before prerequisites so a planner that simply copies the list will fail. These are proposed dependencies, not measurements of Tablature.
+
+`CliMain` increments a signed integer and flushes the answer before reading any requested diagnostics. The test starts the executable with an empty, open pipe for diagnostics. The parent must receive `-7` for input `-8` before it supplies the diagnostic text. Moving the read before the write still passes the finished-file tests but blocks this exchange. The timeout bounds a broken test and sets no performance target.
 
 The declared graph is finite; for a graph of N jobs the closure needs at most N expansions. Stable topological ordering scans declaration order and chooses the first job whose prerequisites have completed. Explicit `After_first_result` roots and their prerequisites are the second phase; all remaining jobs default to demand. `On_demand` is a constraint, not a low-priority suggestion. Contradictory preferences, cycles including unreachable cycles, duplicate work names and unknown names are rejected. An override explicitly changes the first result and removes any conflicting preference. No semantic reordering of arbitrary effects is authorized.
 
@@ -17,21 +19,23 @@ python3 oracle.py /tmp/readiness-explanations.json
 python3 runtime_model.py
 ```
 
-Compiler execution with the startup attempt's known compiler pin `e7e03fdc896d3740c735c603b5fed792e6172d83` and a prepared maintained Chez environment:
+For the compiler check, use the absolute root of the checkout just built with the maintained Chez environment. Run from the example directory and supply a fresh absolute output path.
 
 ```
 export IDRIC_REPO=/absolute/path/Idric
+export IDRIC_EXPECTED_REF="$(git -C "$IDRIC_REPO" rev-parse HEAD)"
 export IDRIC="$IDRIC_REPO/_/build/exec/idris2"
 export CHEZ="$IDRIC_REPO/_/.tools/bin/scheme"
 export PATH="$IDRIC_REPO/_/.tools/bin:$PATH"
 export LD_LIBRARY_PATH="$IDRIC_REPO/_/build/exec/idris2_app${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export IDRIS2_INC_CGS=chez
+export IDRIS2_PREFIX="$IDRIC_REPO/_/bootstrap-build"
+export IDRIS2_PATH="$IDRIC_REPO/_/libs/prelude/build/ttc:$IDRIC_REPO/_/libs/base/build/ttc"
 ./run-idric.sh /tmp/readiness-idric-fresh
 ```
 
 The negative typechecking fixture `RejectConstructed.idric` must fail with both `Constructed` and `Observed` in its diagnostic; `DisplayBoundary` must first check independently. This distinguishes a constructed View from an observed display at the type level. The public `Display_observed` constructor is only a modeling witness; a production adapter must own/hide witness construction and define an actual measured boundary. It does not prove physical visibility.
 
-The oracle's paths explain phase selection; its runtime transition model rejects actions before completion, duplicate observation and stale Activity generation completion. Neither proves Android scheduling. No compiler run was available when preparing this review; all `.idric` checks and execution remain pending. Do not add language syntax to repair an unverified fixture.
+The oracle's paths explain phase selection. The runtime model rejects actions before completion, duplicate observation and completion from a stale Activity generation. These checks make no Android scheduling claim. The optional input can stay open indefinitely, so only `diagnostics` and its caller declare `covering`. The planner retains totality checking.
 
 ## Future compiler integration, only after host acceptance
 

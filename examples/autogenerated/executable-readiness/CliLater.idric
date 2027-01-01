@@ -3,6 +3,7 @@ import Readiness
 import System.File
 
 export
+covering -- The requested file may be a stream without an end.
 diagnostics : Text → IO (Either FileError Text)
 diagnostics path = readFile path
 

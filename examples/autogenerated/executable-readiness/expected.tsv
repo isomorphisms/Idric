@@ -20,6 +20,14 @@ reader-override	first	chart_view
 reader-override	first	chart_actions
 reader-override	demand	shell
 reader-override	demand	dictionary
+search	first	platform
+search	first	input
+search	first	storage
+search	first	titles
+search	first	search
+search	after	refresh_catalogue
+search	demand	parse_chart
+search	demand	open_chart
 cli	first	arguments
 cli	first	parse
 cli	first	answer
