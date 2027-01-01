@@ -129,6 +129,18 @@ fi
         # Chez 10.4.1 selects its page-write brackets via c/version.h.
         # Append the definition without replacing configure's thread flags.
         set -- "$@" CFLAGS+=-DWRITE_XOR_EXECUTE_CODE
+        # NetBSD mmap(2) requires the future protection at allocation time.
+        # Reserve it on Chez code segments only. The initial mapping stays
+        # writable and non-executable. Chez switches between RW and RX.
+        header="$source_dir/c/version.h"
+        original='#  define S_PROT_CODE (PROT_WRITE | PROT_READ)'
+        netbsd='#  define S_PROT_CODE (PROT_WRITE | PROT_READ | PROT_MPROTECT(PROT_EXEC))'
+        [ "$(grep -Fxc "$original" "$header")" = 1 ] ||
+            fail 'unexpected Chez code allocation flags'
+        sed "s/^$original\$/$netbsd/" "$header" > "$header.new"
+        grep -Fxq "$netbsd" "$header.new" ||
+            fail 'could not declare NetBSD code mapping protections'
+        mv "$header.new" "$header"
     fi
     "$source_dir/configure" "$@"
     if [ "$host_system" = NetBSD ]; then
