@@ -1,0 +1,103 @@
+"""Exercise reader state and the optional diagnostics pipe of the compiled CLI."""
+from builtins import AssertionError, RuntimeError
+import select
+import subprocess
+import sys
+from oracle import reader_order
+
+
+def check_first_answer(executable ∈ str) → None:
+    # Withhold stdin until every byte of the answer has arrived. The timeout
+    # limits how long a broken implementation can block this test.
+    with subprocess.Popen([executable, "-8", "--diagnostics", "/dev/stdin"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as child:
+        try:
+            unused ∈ list[object] ← []
+            for expected in [b"-", b"7", b"\n"]:
+                ready ∈ tuple[list[object], list[object], list[object]] ← select.select([child.stdout], unused, unused, 10)
+                if not ready[0]:
+                    raise RuntimeError("answer blocked on optional diagnostics")
+                answer_byte ∈ bytes ← child.stdout.read(1)
+                if answer_byte != expected:
+                    raise RuntimeError("wrong or truncated answer before diagnostics")
+            reply ∈ tuple[bytes, bytes] ← child.communicate(b"deferred text", timeout=10)
+            if int(child.returncode) != 0 or reply[0] or reply[1] != b"deferred text\n":
+                raise RuntimeError((child.returncode, reply[0], reply[1]))
+        finally:
+            status ∈ int | None ← child.poll()
+            if status == None:
+                child.kill()
+    print("answer-before-diagnostics\tPASS")
+
+
+reader ∈ dict[str, int | str] ← {"generation": 0, "phase": "initial"}
+events ∈ list[str] ← []
+
+
+def recreate() → int:
+    generation ← int(reader["generation"]) + 1
+    reader["generation"] ← generation
+    reader["phase"] ← "constructed"
+    events.clear()
+    events.append("construct-shell")
+    return generation
+
+
+def observed(generation ∈ int) → bool:
+    if generation != reader["generation"] or reader["phase"] != "constructed":
+        return False
+    reader["phase"] ← "restoring"
+    events.append("start-reader")
+    return True
+
+
+def completed(generation ∈ int, success ∈ bool) → bool:
+    if generation != reader["generation"] or reader["phase"] != "restoring":
+        return False
+    reader["phase"] ← "ready" if success else "failed"
+    events.append("enable-chart-actions" if success else "show-retry")
+    return True
+
+
+def chart_action() → bool:
+    if reader["phase"] != "ready":
+        return False
+    events.append("checked-chart-action")
+    return True
+
+
+def dictionary() → bool:
+    if reader["phase"] != "ready":
+        return False
+    events.append("load-dictionary")
+    return True
+
+
+def require(condition ∈ bool, message ∈ str) → None:
+    if not condition:
+        raise AssertionError(message)
+
+
+arguments ∈ list[str] ← sys.argv
+if len(arguments) == 2:
+    check_first_answer(arguments[1])
+
+old ← recreate()
+require(not chart_action() and not completed(old, True) and events == ["construct-shell"], "construction")
+require(observed(old) and not observed(old) and not chart_action(), "observation")
+new ← recreate()
+require(not completed(old, True) and reader["phase"] == "constructed", "stale completion")
+require(observed(new) and completed(new, False) and not chart_action(), "failed restore")
+new ← recreate()
+require(observed(new) and completed(new, True), "successful restore")
+require(chart_action() and not ("load-dictionary" ∈ events), "early dictionary load")
+require(dictionary(), "dictionary unavailable")
+
+# Derive ordering from the independent graph, never from the model's event log.
+rows ∈ list[str] ← reader_order()
+shell ∈ int ← rows.index("first\tshell")
+restore ∈ int ← rows.index("after\tchecked_restore")
+actions ∈ int ← rows.index("after\tchart_actions")
+require(shell < restore and restore < actions, "reader prerequisites")
+print("construction-is-not-observation\tPASS\nstale-generation-refused\tPASS\nrestore-failure-disabled\tPASS\nchart-action-after-validation\tPASS\ndictionary-on-demand\tPASS")

@@ -1,0 +1,170 @@
+"""Independent DFS oracle for the executable readiness fixtures."""
+from builtins import AssertionError, ValueError, globals
+from pathlib import Path
+import json
+import sys
+
+
+def solve(root ∈ str, jobs ∈ list[tuple[str, list[str], str]]) → tuple[list[str], dict[str, dict[str, object]]]:
+    dependencies ∈ dict[str, list[str]] ← {}
+    preference ∈ dict[str, str] ← {}
+    after_roots ∈ list[str] ← []
+    for job in jobs:
+        name ← job[0]
+        if name ∈ dependencies:
+            raise ValueError("duplicate-name")
+        dependencies[name] ← job[1]
+        preference[name] ← job[2]
+        if job[2] == "after":
+            after_roots.append(name)
+    if not (root ∈ dependencies):
+        raise ValueError("unknown-name")
+    for name in dependencies:
+        for dependency in dependencies[name]:
+            if not (dependency ∈ dependencies):
+                raise ValueError("unknown-name")
+
+    # Include cycles in components that no first result reaches.
+    seen ∈ list[str] ← []
+    active ∈ list[str] ← []
+    def visit(node ∈ str) → None:
+        if node ∈ active:
+            raise ValueError("cycle")
+        if not (node ∈ seen):
+            active.append(node)
+            for prerequisite in dependencies[node]:
+                visit(prerequisite)
+            active.pop()
+            seen.append(node)
+    for name in dependencies:
+        visit(name)
+
+    def why(roots ∈ list[str]) → dict[str, list[str]]:
+        paths ∈ dict[str, list[str]] ← {}
+        def walk(node ∈ str, path ∈ list[str]) → None:
+            if not (node ∈ paths):
+                trace ← path[:]
+                trace.append(node)
+                paths[node] ← trace
+                for prerequisite in dependencies[node]:
+                    walk(prerequisite, trace)
+        for start in roots:
+            walk(start, [])
+        return paths
+
+    first ← why([root])
+    later ← why(after_roots)
+    for name in first:
+        if preference[name] != "infer":
+            raise ValueError("first-result-conflict")
+    for name in later:
+        if preference[name] == "demand":
+            raise ValueError("after-result-conflict")
+
+    # Take the first eligible job in declaration order. DFS already ruled out cycles.
+    ordered ∈ list[str] ← []
+    while len(ordered) < len(dependencies):
+        for name in dependencies:
+            if name ∈ ordered:
+                continue
+            available ← True
+            for dependency in dependencies[name]:
+                if not (dependency ∈ ordered):
+                    available ← False
+                    break
+            if available:
+                ordered.append(name)
+                break
+
+    phases ∈ dict[str, list[str]] ← {"first": [], "after": [], "demand": []}
+    explanations ∈ dict[str, dict[str, object]] ← {}
+    for name in ordered:
+        phase ← "first" if name ∈ first else "after" if name ∈ later else "demand"
+        phases[phase].append(name)
+        reason ← "root or transitive prerequisite"
+        if phase == "demand":
+            reason ← "explicit on demand" if preference[name] == "demand" else "unused by earlier roots; default on demand"
+        explanations[name] ← {"phase": phase, "path": first.get(name, later.get(name)),
+                              "preference": preference[name], "reason": reason}
+    rows ∈ list[str] ← []
+    for phase in phases:
+        for name in phases[phase]:
+            rows.append(phase + "\t" + name)
+    return rows, explanations
+
+
+def work(name ∈ str, prerequisites ∈ list[str]) → tuple[str, list[str], str]:
+    return name, prerequisites, "infer"
+
+
+def reader(actions ∈ str) → list[tuple[str, list[str], str]]:
+    return [
+        work("platform", []), work("font", []), work("shell", ["platform", "font"]),
+        work("lua", ["platform"]), work("checked_dex", ["platform"]),
+        work("application", ["lua", "checked_dex"]), work("checked_restore", ["application"]),
+        work("render_chart", ["checked_restore"]), work("chart_view", ["render_chart", "platform", "font"]),
+        ("chart_actions", ["chart_view"], actions), ("dictionary", ["application"], "demand")]
+
+
+def fixtures() → dict[str, tuple[str, list[tuple[str, list[str], str]]]]:
+    return {
+        "reader": ("shell", reader("after")),
+        "reader-override": ("chart_actions", reader("infer")),
+        "search": ("search", [
+            work("search", ["input", "titles"]),
+            ("open_chart", ["titles", "parse_chart"], "demand"),
+            ("refresh_catalogue", ["titles"], "after"),
+            work("parse_chart", ["storage"]), work("titles", ["storage"]),
+            work("input", ["platform"]), work("storage", ["platform"]), work("platform", [])]),
+        "cli": ("write_answer", [
+            work("arguments", []), work("parse", ["arguments"]), work("answer", ["parse"]),
+            work("write_answer", ["answer"]), ("diagnostics", ["arguments"], "demand")]),
+        "first-conflict": ("chart_actions", reader("after")),
+        "transitive-first-conflict": ("out", [work("out", ["mid"]), work("mid", ["x"]), demand("x")]),
+        "after-conflict": ("out", [work("out", []), ("later", ["x"], "after"), demand("x")]),
+        "cycle": ("out", [work("out", []), ("a", ["b"], "demand"), ("b", ["a"], "demand")]),
+        "missing": ("out", [work("out", ["ghost"])]),
+        "duplicate": ("out", [work("out", []), work("out", [])]),
+        "unknown-root": ("absent", [work("out", [])]),
+    }
+
+
+def demand(name ∈ str) → tuple[str, list[str], str]:
+    none ∈ list[str] ← []
+    return name, none, "demand"
+
+
+def reader_order() → list[str]:
+    intent ← fixtures()["reader"]
+    return solve(intent[0], intent[1])[0]
+
+
+def main() → None:
+    results ∈ list[str] ← []
+    details ∈ dict[str, dict[str, dict[str, object]]] ← {}
+    cases ← fixtures()
+    for label in cases:
+        intent ← cases[label]
+        try:
+            plan ← solve(intent[0], intent[1])
+            rows ← plan[0]
+            details[label] ← plan[1]
+        except ValueError as problem:
+            rows ← ["ERROR\t" + str(problem)]
+        for row in rows:
+            results.append(label + "\t" + row)
+    actual ∈ str ← "\n".join(results)
+    actual ← actual + "\n"
+    expected ∈ str ← Path(__file__).with_name("expected.tsv").read_text()
+    if actual != expected:
+        raise AssertionError(actual)
+    print(actual, end="")
+    arguments ∈ list[str] ← sys.argv
+    if len(arguments) > 1:
+        encoded ∈ str ← json.dumps(details, indent=2)
+        Path(arguments[1]).write_text(encoded + "\n")
+
+
+module_name ∈ str ← globals().get("__name__")
+if module_name == "__main__":
+    main()
