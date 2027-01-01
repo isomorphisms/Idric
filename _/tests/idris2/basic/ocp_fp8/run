@@ -1,0 +1,26 @@
+. ../../../testutils.sh
+set -e
+
+# The inherited test driver compares stdout. Require the compiler and the
+# executable to finish successfully before publishing the closing marker.
+idris2_no_clean --cg chez -o observe Main.idric
+./build/exec/observe
+
+reject_for() {
+    if idris2_no_clean --check "$1.idric" >"build/$1.log" 2>&1; then
+        echo "Unexpected success checking $1"
+        exit 1
+    else
+        status=$?
+    fi
+    if [ "$status" -ne 1 ] || ! grep -Fq "$2" "build/$1.log"; then
+        cat "build/$1.log"
+        exit 1
+    fi
+}
+
+reject_for InvalidFP8Swap 'Mismatch between: E5M2 and E4M3.'
+reject_for InvalidReverseSwap 'Mismatch between: E4M3 and E5M2.'
+reject_for InvalidE5M3 'Error: While processing type of broken. Undefined name E5M3.'
+reject_for InvalidUE5M3 'Error: While processing type of broken. Undefined name UE5M3.'
+echo 'Signed FP8 source checks completed'
