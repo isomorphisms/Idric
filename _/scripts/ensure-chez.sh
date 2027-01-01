@@ -26,8 +26,15 @@ fail() {
 scheme_is_threaded() {
     candidate=$1
     [ -x "$candidate" ] || return 1
-    result=$(printf '(display (threaded?))\n(newline)\n' | "$candidate" --quiet 2>/dev/null | tail -n 1) || return 1
-    [ "$result" = '#t' ]
+    result=$(printf '%s\n' '(display (list (scheme-version) (threaded?) (machine-type)))' |
+        "$candidate" --quiet 2>/dev/null) || return 1
+    case "$result" in
+        "(Chez Scheme Version $chez_version #t "*) ;;
+        *) return 1 ;;
+    esac
+    if [ "$host_system" = NetBSD ]; then
+        [ "$result" = "(Chez Scheme Version $chez_version #t ta6nb)" ] || return 1
+    fi
 }
 
 sha256_file() {
@@ -59,15 +66,15 @@ fetch_archive() {
     mv "$partial" "$destination"
 }
 
-if scheme_is_threaded "$scheme_link"; then
-    printf '%s\n' "$scheme_link"
-    exit 0
-fi
-
 host_system=$(uname -s)
 if [ "$host_system" = NetBSD ]; then
     [ "$(id -u)" -ne 0 ] || fail 'use an unprivileged NetBSD account'
     [ "$(uname -m)" = amd64 ] || fail 'the NetBSD bootstrap requires amd64'
+fi
+
+if scheme_is_threaded "$scheme_link"; then
+    printf '%s\n' "$scheme_link"
+    exit 0
 fi
 
 mkdir -p "$cache_dir" "$toolchain_dir/src" "$toolchain_dir/build" "$bin_dir"

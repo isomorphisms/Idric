@@ -1,0 +1,87 @@
+name: NetBSD compiler bootstrap
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/netbsd-bootstrap.yml'
+      - 'edric'
+      - '_/edric'
+      - '_/scripts/ensure-chez.sh'
+      - '_/bootstrap*/**'
+      - '_/bootstrap*.sh'
+      - '_/config.mk'
+      - '_/Makefile'
+      - '_/support/**'
+      - '_/tests/idris2/basic/edric003/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unprivileged-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["9.3", "11.0"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Pack the exact revision and fetch the source archive for guest verification
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git archive -o source.tar HEAD
+          sha256sum source.tar
+          curl --fail --location --retry 3 -o csv10.4.1.tar.gz https://github.com/cisco/ChezScheme/releases/download/v10.4.1/csv10.4.1.tar.gz
+      - name: Bootstrap as a regular NetBSD user and execute the choice fixture
+        uses: vmactions/netbsd-vm@c8a0d7ddb84619a7a8cc4e652efa7950b3fd9f92
+        with:
+          release: ${{ matrix.release }}
+          arch: x86_64
+          copyback: false
+          run: |
+            set -eu
+            uname -srm
+            test "$(uname -s)" = NetBSD
+            test "$(uname -m)" = amd64
+            test "$(uname -r)" = "${{ matrix.release }}"
+            cd "$GITHUB_WORKSPACE"
+            sha256 -q source.tar
+            if ! command -v gmake >/dev/null; then
+              /usr/sbin/pkg_add gmake
+            fi
+            /usr/sbin/useradd -m -s /bin/sh builder
+            cp source.tar csv10.4.1.tar.gz /home/builder/
+            su - builder -c '/bin/sh -se' <<'BUILD'
+            set -eu
+            export PATH="/usr/pkg/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            id
+            test "$(id -u)" -ne 0
+            gmake --version
+            cd "$HOME"
+            mkdir source
+            tar -xf source.tar -C source
+            export CHEZ_ARCHIVE="$HOME/csv10.4.1.tar.gz" JOBS=2
+            cd source
+            ./edric scheme
+            scheme="$PWD/_/.tools/bin/scheme"
+            result=$(printf '%s\n' '(display (list (scheme-version) (threaded?) (machine-type)))' | "$scheme" --quiet)
+            echo "$result"
+            test "$result" = '(Chez Scheme Version 10.4.1 #t ta6nb)'
+            ./edric bootstrap
+            export PATH="$PWD/_/.tools/bin:$PATH"
+            export CHEZ="$scheme" IDRIS2_PREFIX="$PWD/_/bootstrap-build"
+            export IDRIS2_PATH="$PWD/_/libs/prelude/build/ttc:$PWD/_/libs/base/build/ttc"
+            compiler="$PWD/_/build/exec/idris2"
+            "$compiler" --version
+            cd _/tests/idris2/basic/edric003
+            "$compiler" --cg chez -o choices Main.idric
+            ./build/exec/choices > observed
+            diff -u expected observed
+            echo 'Verified Idriç choice output on NetBSD'
+            BUILD

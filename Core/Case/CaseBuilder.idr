@@ -736,6 +736,32 @@ applyHeuristics : {p : _} ->
 applyHeuristics x [] = highScoreIdx x
 applyHeuristics x (f :: fs) = highScoreIdx x <|> applyHeuristics (f x) fs
 
+-- Splitting a tag column containing interleaved variables and constructors
+-- copies the remaining clauses into every failing sub-pattern. If the other
+-- column has only closed constructor values before a catch-all, group those
+-- values first. Rows stay in source order within each group. Do this only for
+-- two ordinary, non-indexed runtime inputs, never for delayed or erased data.
+groupValuesFirst : List01 True (NamedPats [p, q] ns) -> Bool
+groupValuesFirst = go False False
+  where
+    ordinary : ArgType ns -> Bool
+    ordinary (Known r (Ref _ (TyCon {}) _)) = r == top
+    ordinary _ = False
+
+    closedValue : Pat -> Bool
+    closedValue (PCon _ _ _ arity args) = arity == length args && all closedValue args
+    closedValue _ = False
+
+    go : Bool -> Bool -> List01 ne (NamedPats [p, q] ns) -> Bool
+    go _ mixed [] = mixed
+    go blank mixed ((tag :: value :: []) :: rest) =
+      ordinary tag.argType && ordinary value.argType &&
+        case (tag.pat, value.pat) of
+          (PLoc {}, PLoc {}) => mixed && null rest
+          (PLoc {}, pat) => closedValue pat && go True mixed rest
+          (PCon _ _ _ 0 [], pat) => closedValue pat && go False (blank || mixed) rest
+          _ => False
+
 ||| Based only on the heuristic-score of columns, get the index of
 ||| the column that should be processed next.
 |||
@@ -747,6 +773,8 @@ nextIdxByScore : {p : _} ->
                  Phase ->
                  List01 True (NamedPats (p :: ps) ns) ->
                  (n ** NVar n (p :: ps))
+nextIdxByScore {ps = [q]} False RunTime xs =
+  if groupValuesFirst xs then (q ** MkNVar (Later First)) else (_ ** MkNVar First)
 nextIdxByScore False _ _            = (_ ** (MkNVar First))
 nextIdxByScore _ (CompileTime _) _  = (_ ** (MkNVar First))
 nextIdxByScore True RunTime xs      =
