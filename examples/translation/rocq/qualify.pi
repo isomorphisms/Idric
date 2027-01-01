@@ -1,0 +1,303 @@
+"""Qualify quotation and target checking only. All obligations remain open."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import string
+import subprocess
+
+from builtins import ValueError, RuntimeError, globals, dict, list
+from operator import contains
+
+HERE ∈ Path ← Path(__file__).resolve().parent
+ROOT ∈ Path ← HERE.parent.parent.parent
+COMPILER ∈ Path ← ROOT.joinpath("_/build/exec/idris2")
+FRAME ∈ re.Pattern ← re.compile(
+    rb"IDRIC_SOURCE_BEGIN\n(.+?\n)IDRIC_SOURCE_END\n"
+    rb"IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN\n(.+?\n)"
+    rb"IDRIC_UNRESOLVED_OBLIGATIONS_END\n", re.S)
+REJECTIONS ∈ bytes ← """REJECT Rocq constant lacks an accessible body (axiom or opaque): QuoteRejections.sealed_identity
+REJECT Rocq constant lacks an accessible body (axiom or opaque): QuoteRejections.missing_body
+REJECT Unmapped Rocq global constant QuoteRejections.missing_body
+REJECT Rocq Prop cannot be silently identified with Idriç Type
+REJECT Rocq SProp needs an explicit Idriç logical/irrelevance interpretation
+""".encode()
+
+
+def digest(data ∈ bytes) → str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def run(directory ∈ Path, label ∈ str, command ∈ list[str], rejection ∈ bytes, env ∈ dict[str, str]) → bytes:
+    result ∈ subprocess.CompletedProcess ← subprocess.run(command, cwd=directory, capture_output=True, env=env)
+    stdout ∈ bytes ← result.stdout
+    stderr ∈ bytes ← result.stderr
+    status ∈ int ← result.returncode
+    directory.joinpath(label + ".stdout").write_bytes(stdout)
+    directory.joinpath(label + ".stderr").write_bytes(stderr)
+    receipt ∈ dict[str, object] ← {"argv": command, "exit": status, "stdout": digest(stdout), "stderr": digest(stderr)}
+    with directory.joinpath("processes.jsonl").open("a") as log:
+        print(json.dumps(receipt), file=log)
+    if rejection:
+        ok ∈ bool ← status == 1 and bool(contains(stdout + stderr, rejection))
+    else:
+        ok ← status == 0
+    if not ok:
+        raise RuntimeError(label + " exited " + str(status) + "\n" + str((stdout + stderr).decode(errors="replace")))
+    return stdout
+
+
+def observe(directory ∈ Path, label ∈ str, command ∈ list[str]) → bytes:
+    return run(directory, label, command, b"", dict(os.environ))
+
+
+def extract(transcript ∈ bytes, declaration ∈ str, driver ∈ str) → tuple[bytes, bytes]:
+    frame ∈ re.Match ← FRAME.fullmatch(transcript)
+    if not frame or int(transcript.count(b"IDRIC_")) != 4:
+        raise ValueError("missing, repeated or contaminated quotation")
+    source ∈ bytes ← frame.group(1)
+    obligations ∈ bytes ← frame.group(2)
+    lines ∈ list[str] ← obligations.decode().splitlines()
+    universe ∈ str ← re.escape("Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker")
+    patterns ∈ list[str] ← [universe]
+    if declaration == "reflexive_for_every_type" or declaration == "shadowed_reflexivity":
+        equality ∈ str ← re.escape("Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: "
+                                   "prove the constructor, elimination and reduction correspondence")
+        patterns.extend([equality, re.escape("Rocq equality instance: @{[(lvar0)]}"), universe, equality,
+                         re.escape("Rocq eq_refl instance: @{[(lvar0)]}")])
+    else:
+        patterns.append(universe)
+    patterns.extend([
+        re.escape("Rocq named declaration: ProofTerms." + declaration),
+        r"Rocq universe instance: @\{\[Quote(?:Selector[12]|Idric|Reflexivity|Shadow)\.[0-9]+\]\}",
+        "Rocq global and local universe constraints, opacity, and dependency closure require independent validation",
+        "Generated Idriç source must pass its own checker; translation does not certify logical preservation",
+    ])
+    if len(lines) != len(patterns):
+        raise ValueError("incomplete unresolved obligations: " + str(lines))
+    for index in range(len(lines)):
+        if not re.fullmatch(patterns[index], lines[index]):
+            raise ValueError("unexpected unresolved obligation: " + lines[index])
+    if not lines[-3].startswith("Rocq universe instance: @{[" + driver + "."):
+        raise ValueError("universe instance belongs to another driver")
+    return source, obligations
+
+
+def compiler_environment() → dict[str, str]:
+    env ∈ dict[str, str] ← dict(os.environ)
+    separator ∈ str ← os.pathsep
+    env["PATH"] ← str(ROOT.joinpath("_/.tools/bin")) + separator + env["PATH"]
+    env["IDRIS2_PREFIX"] ← str(ROOT.joinpath("_/bootstrap-build"))
+    libraries ∈ list[str] ← []
+    for library in ["prelude", "base", "contrib"]:
+        libraries.append(str(ROOT.joinpath("_/libs", library, "build/ttc")))
+    env["IDRIS2_PATH"] ← separator.join(libraries)
+    return env
+
+
+def check_target(directory ∈ Path, program ∈ bytes, compiler ∈ str, diagnostic ∈ bytes, label ∈ str) → None:
+    directory.mkdir()
+    path ∈ Path ← directory.joinpath("RocqBridge.idric")
+    path.write_bytes(program)
+    run(directory, label, [compiler, "--no-color", "--check", path.name], diagnostic, compiler_environment())
+    if bytes(path.read_bytes()) != program:
+        raise ValueError("checker changed generated source")
+
+
+def target(directory ∈ Path, source ∈ bytes, compiler ∈ str, reduction ∈ tuple[bytes, bytes, bytes]) → None:
+    check_target(directory, source, compiler, b"", "check")
+    token ∈ bytes ← b"missing_translation_witness"
+    parts ∈ list[bytes] ← source.rsplit(b" = ", 1)
+    check_target(directory.joinpath("broken"), parts[0] + b" = " + token + b"\n", compiler, token, "reject")
+    if reduction[0]:
+        # Separate directories prevent one check from reusing another's cache.
+        check_target(directory.joinpath("swapped"), reduction[1], compiler, b"", "check")
+        check_target(directory.joinpath("reduced"), source + reduction[0], compiler, b"", "check")
+        check_target(directory.joinpath("swapped_reduced"), reduction[1] + reduction[0], compiler, reduction[2], "check")
+
+
+def selector_reduction(name ∈ str, index ∈ int, source ∈ bytes) → tuple[bytes, bytes, bytes]:
+    """Check both input orders, so neither a constant nor a swapped binder works."""
+    if index != 1 and index != 2:
+        raise ValueError("unknown selector")
+    token ∈ bytes ← ("⇒ bound_" + str(index) + ")))\n").encode()
+    if not source.endswith(token):
+        raise ValueError("missing selector body")
+    swapped ∈ bytes ← source[:-len(token)] + bytes(("⇒ bound_" + str(3 - index) + ")))\n").encode())
+    forward ∈ str ← "True" if index == 1 else "False"
+    backward ∈ str ← "False" if index == 1 else "True"
+    proof ∈ bytes ← ("\nselector_forward : (RocqBridge." + name + " Bool True False = " + forward + ")\n"
+                     "selector_forward = Refl\n"
+                     "\nselector_backward : (RocqBridge." + name + " Bool False True = " + backward + ")\n"
+                     "selector_backward = Refl\n").encode()
+    return proof, swapped, b"selector_forward"
+
+
+SHADOW_SOURCE ∈ bytes ← (
+    "module RocqBridge\n\n"
+    "shadowed_reflexivity : (bound_0 : Type) → (bound_1 : bound_0) → "
+    "(bound_2 : bound_0) → (bound_2 = bound_2)\n"
+    "shadowed_reflexivity = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ Refl)))\n"
+).encode()
+
+
+def shadow_reduction(source ∈ bytes) → tuple[bytes, bytes, bytes]:
+    # Refl alone also checks against the captured type. Instantiate the
+    # equality at the independently known inner value before reducing it.
+    inner ∈ bytes ← b"(bound_2 = bound_2)"
+    if int(source.count(inner)) != 1:
+        raise ValueError("missing dependent inner equality")
+    captured ∈ bytes ← source.replace(inner, b"(bound_1 = bound_1)")
+    proofs ∈ bytes ← (
+        "\ninner_false : (the (False = False) "
+        "(RocqBridge.shadowed_reflexivity Bool True False) = Refl)\n"
+        "inner_false = Refl\n"
+        "\ninner_true : (the (True = True) "
+        "(RocqBridge.shadowed_reflexivity Bool False True) = Refl)\n"
+        "inner_true = Refl\n"
+    ).encode()
+    return proofs, captured, b"inner_false"
+
+
+def compile_rocq(directory ∈ Path, name ∈ str) → bytes:
+    return observe(directory, name, ["rocq", "compile", "-q", "-color", "off", name + ".v"])
+
+
+def check_assumptions(directory ∈ Path, declarations ∈ list[str]) → dict[str, object]:
+    # The indirect dependency on a test axiom must be reported after the
+    # closed roots. The assumption query is independent of the emitter.
+    commands ∈ list[str] ← ["Require Import ProofTerms QuoteRejections."]
+    closed ∈ bytes ← b""
+    for declaration in declarations:
+        commands.append("Print Assumptions ProofTerms." + declaration + ".")
+        closed ← closed + rb"Closed under the global context\s+"
+    commands.append("Print Assumptions QuoteRejections.uses_global.")
+    directory.joinpath("Assumptions.v").write_text(str("\n".join(commands)) + "\n")
+    output ∈ bytes ← compile_rocq(directory, "Assumptions")
+    control ∈ bytes ← rb"Axioms:\s+(?:QuoteRejections\.)?missing_body\s*:\s*forall A : Type,\s*A -> A"
+    if not re.fullmatch(closed + control, output.strip()):
+        raise ValueError("unexpected source assumptions: " + str(output))
+    return {"closed": declarations, "axiom_control": "uses_global", "transcript": digest(output)}
+
+
+def candidate(directory ∈ Path, driver ∈ str, declaration ∈ str, expected ∈ bytes, selector ∈ int) → dict[str, str]:
+    transcript ∈ bytes ← compile_rocq(directory, driver)
+    captured ∈ tuple[bytes, bytes] ← extract(transcript, declaration, driver)
+    source ∈ bytes ← captured[0]
+    if source != expected:
+        raise ValueError(driver + " emitted unexpected source: " + str(source))
+    directory.joinpath(driver + ".open").write_bytes(captured[1])
+    reduction ∈ tuple[bytes, bytes, bytes] ← (b"", b"", b"")
+    if selector:
+        reduction ← selector_reduction(declaration, selector, source)
+    if driver == "QuoteShadow":
+        reduction ← shadow_reduction(source)
+    target(directory.joinpath(driver), source, str(COMPILER), reduction)
+    record ∈ dict[str, str] ← {"driver": driver, "source": digest(source), "transcript": digest(transcript),
+                               "open_obligations": digest(captured[1])}
+    if reduction[0]:
+        record["reduction"] ← digest(source + reduction[0])
+        record["swapped"] ← digest(reduction[1])
+        record["swapped_reduction_rejected"] ← digest(reduction[1] + reduction[0])
+    return record
+
+
+def require_packages(directory ∈ Path) → None:
+    versions ∈ list[str] ← observe(directory, "packages", ["opam", "list", "--installed", "--short",
+                                                              "--columns=package"]).decode().splitlines()
+    packages ∈ list[str] ← HERE.joinpath("opam-packages.txt").read_text().splitlines()
+    for package in packages:
+        if not contains(versions, package):
+            raise ValueError("missing pinned package: " + package)
+    pins ∈ list[str] ← observe(directory, "pins", ["opam", "pin", "list"]).decode().splitlines()
+    for package in ["utils", "common", "template"]:
+        found ∈ bool ← False
+        for line in pins:
+            if line.startswith("rocq-metarocq-" + package + ".dev "):
+                fields ∈ list[str] ← line.split()
+                for field in fields:
+                    if field.endswith("#23018834b4b903a781da06b3b4db333fdc01b56a"):
+                        found ← True
+        if not found:
+            raise ValueError("unexpected MetaRocq pin: " + package)
+    version ∈ bytes ← observe(directory, "rocq", ["rocq", "--version"])
+    if not contains(version, b"9.1.1"):
+        raise ValueError(version)
+    run(directory, "idric", [str(COMPILER), "--version"], b"", compiler_environment())
+
+
+def selector(directory ∈ Path, index ∈ int, binder ∈ str) → tuple[str, str, bytes, int]:
+    # Same type, two different inhabitants. Fresh names expose stale transcripts.
+    name ∈ str ← "select_"
+    for position in range(16):
+        name ← name + str(secrets.choice(string.ascii_lowercase))
+    with directory.joinpath("ProofTerms.v").open("a") as terms:
+        print("\nPolymorphic Definition " + name + " (A : Type) (outer inner : A) : A := " + binder + ".", file=terms)
+        for left in ["true", "false"]:
+            right ∈ str ← "false" if left == "true" else "true"
+            chosen ∈ str ← left if binder == "outer" else right
+            print("Example " + name + "_when_" + left + " : " + name + " bool " +
+                  left + " " + right + " = " + chosen + " := eq_refl.", file=terms)
+    driver ∈ str ← "QuoteSelector" + str(index)
+    template ∈ str ← HERE.joinpath("QuoteIdric.v").read_text()
+    directory.joinpath(driver + ".v").write_text(
+        template.replace("polymorphic_identity", name).replace("quoted_identity", name))
+    expected ∈ str ← ("module RocqBridge\n\n" + name + " : (bound_0 : Type) → (bound_1 : bound_0) → "
+                      "(bound_2 : bound_0) → bound_0\n" +
+                      name + " = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ bound_" + str(index) + ")))\n")
+    return driver, name, bytes(expected.encode()), index
+
+
+def material(paths ∈ list[Path], root ∈ Path) → dict[str, str]:
+    digests ∈ dict[str, str] ← {}
+    for path in paths:
+        if path.is_file():
+            digests[str(path.relative_to(root))] ← digest(path.read_bytes())
+    return digests
+
+
+def qualify(directory ∈ Path) → None:
+    directory.mkdir(parents=True)
+    head ∈ str ← observe(directory, "head", ["git", "-C", str(ROOT), "rev-parse", "HEAD"]).decode().strip()
+    require_packages(directory)
+    for name in ["ProofTerms", "IdricEmitter", "IdricEmitterTests", "QuoteRejections",
+                 "QuoteIdric", "QuoteReflexivity"]:
+        shutil.copyfile(HERE.joinpath(name + ".v"), directory.joinpath(name + ".v"))
+    probes ∈ list[tuple[str, str, bytes, int]] ← [selector(directory, 1, "outer"), selector(directory, 2, "inner")]
+    for name in ["ProofTerms", "IdricEmitter", "IdricEmitterTests"]:
+        compile_rocq(directory, name)
+    if compile_rocq(directory, "QuoteRejections") != REJECTIONS:
+        raise ValueError("wrong rejection diagnostics")
+    directory.joinpath("QuoteShadow.v").write_text(
+        HERE.joinpath("QuoteReflexivity.v").read_text()
+        .replace("reflexive_for_every_type", "shadowed_reflexivity")
+        .replace("quoted_reflexivity", "shadowed_reflexivity"))
+    probes.append(("QuoteIdric", "polymorphic_identity", HERE.joinpath("expected/RocqBridge.idric").read_bytes(), 0))
+    probes.append(("QuoteReflexivity", "reflexive_for_every_type",
+                   HERE.joinpath("expected/reflexivity/RocqBridge.idric").read_bytes(), 0))
+    probes.append(("QuoteShadow", "shadowed_reflexivity", SHADOW_SOURCE, 0))
+    declarations ∈ list[str] ← []
+    for probe in probes:
+        declarations.append(probe[1])
+    assumptions ∈ dict[str, object] ← check_assumptions(directory, declarations)
+    cases ∈ list[dict[str, str]] ← []
+    for probe in probes:
+        cases.append(candidate(directory, probe[0], probe[1], probe[2], probe[3]))
+    compiler_files ∈ list[Path] ← [COMPILER]
+    compiler_files.extend(COMPILER.with_name("idris2_app").glob("*"))
+    receipt ∈ dict[str, object] ← {"head": head, "cases": cases, "logical_preservation": "UNPROVED",
+                                    "source_assumptions": assumptions, "compiler": material(compiler_files, ROOT),
+                                    "inputs": material(list(directory.glob("*.v")), directory)}
+    directory.joinpath("checked.json").write_text(str(json.dumps(receipt, indent=2)) + "\n")
+    print(str(len(cases)) + " generated candidates checked. Logical preservation UNPROVED.")
+
+
+namespace ∈ dict[str, object] ← globals()
+if str(namespace.get("__name__")) == "__main__":
+    parser ∈ argparse.ArgumentParser ← argparse.ArgumentParser(description="Check Rocq translations with Idriç")
+    parser.add_argument("new_directory", type=Path)
+    qualify(parser.parse_args().new_directory.resolve())

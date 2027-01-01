@@ -11,7 +11,7 @@ Polymorphic Definition first (A : Type) (outer inner : A) : A := outer.
 Polymorphic Definition second (A : Type) (outer inner : A) : A := inner.
 ```
 
-[qualify.py](qualify.py) gives these declarations fresh names on each run and checks that the equations end in `bound_1` and `bound_2` respectively. It also quotes identity, reflexivity and a proof under a shadowed name. The two handwritten files serve only as byte comparisons in this job.
+[qualify.pi](qualify.pi) gives these declarations fresh names on each run and checks that the equations end in `bound_1` and `bound_2` respectively. It also quotes identity, reflexivity and a proof under a shadowed name. The two handwritten files serve only as byte comparisons in this job.
 
 In [the shadowing example](ProofTerms.v), both arguments are called `value`. The second occurs in the result type. If the emitter accidentally captures the first, the same proof body `Refl` still typechecks. Applying the proof to `True` then `False` must yield a witness of `False = False`. Both kernels check reduction to reflexivity with each input order. A separate Idriç control replaces only the result indices with the outer binder. It must typecheck on its own and fail at `inner_false` when applied.
 
@@ -36,12 +36,13 @@ These are explicit **current implementation limits**, not the intended eventual 
 
 Use the Linux setup in [rocq-translation.yml](../../../.github/workflows/rocq-translation.yml). It builds OCaml 4.14.2, Rocq 9.1.1, Stdlib 9.0.0 (required by the Coq compatibility package), Equations 1.3.1+9.1 and the Utils, Common and Template packages from [one MetaRocq commit](https://github.com/MetaRocq/metarocq/tree/23018834b4b903a781da06b3b4db333fdc01b56a). The [package list](opam-packages.txt) fixes the dependency versions. The opam index itself is live. Use a clean checkout and the Idriç bootstrap from that checkout. The executable is named `_/build/exec/idris2`.
 
-With the qualification switch installed and the bootstrap finished, set `IDRIC_ROOT` to the absolute checkout path. The output directory must be new.
+Set `IDRIC_ROOT` to the absolute Idriç checkout path after bootstrapping and installing the qualification switch. Set `ITHON_ROOT` to the [pinned Ithon checkout](https://github.com/isomorphisms/ithon/tree/d6e83969f82512e920fb17b44326cb54f31d015c). Both checks use Ithon’s static frontend. The output directory must be new.
 
 ```sh
 bridge="${IDRIC_ROOT:?}/examples/translation/rocq"
-python3 -B -m unittest discover -s "$bridge" -v
-opam exec --switch=qualification -- python3 "$bridge/qualify.py" "$(mktemp -d)/translation"
+ithon="${ITHON_ROOT:?}/ithon"
+"$ithon" "$bridge/test_qualify.pi" &&
+    opam exec --switch=qualification -- "$ithon" "$bridge/qualify.pi" "$(mktemp -d)/translation"
 ```
 
 ## Interpreting the result
@@ -52,7 +53,7 @@ opam exec --switch=qualification -- python3 "$bridge/qualify.py" "$(mktemp -d)/t
 4. For each polymorphic selector, Rocq checks two reductions on opposite Boolean inputs by reflexivity. Idriç checks the same reductions against the emitted bytes. A separate copy with the other bound variable must still typecheck alone and then fail specifically on the forward equality. The compiler transcripts and both programs are retained in separate directories. The universe instance must name the driver that emitted it.
 5. The generated `Assumptions.v` queries Rocq about every selected declaration. Each must be closed under the global context. A control that refers to an axiom indirectly must reveal `missing_body`. The job retains the queries and the answers. This checks the selected source roots, leaving general environment transport, universe consistency, relevance, equality correspondence and semantic preservation open.
 
-The historical `rocq001` and `rocq002` cases exercise only the target fixtures. [ai-ci #447](https://github.com/isomorphisms/ai-ci/issues/447) records how normalized output can hide a failed process. [test_qualify.py](test_qualify.py) checks failures independently of the inherited golden runner.
+The historical `rocq001` and `rocq002` cases exercise only the target fixtures. [ai-ci #447](https://github.com/isomorphisms/ai-ci/issues/447) records how normalized output can hide a failed process. [test_qualify.pi](test_qualify.pi) checks failures independently of the inherited golden runner.
 
 ## Remaining work
 

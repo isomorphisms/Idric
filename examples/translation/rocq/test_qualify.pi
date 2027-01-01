@@ -1,0 +1,152 @@
+"""Adversarial harness checks. No successful translation is inferred here."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import TestCase
+from unittest.mock import patch
+from builtins import RuntimeError, ValueError, FileExistsError, list
+import qualify
+
+SOURCE ∈ bytes ← qualify.HERE.joinpath("expected/RocqBridge.idric").read_bytes()
+DECLARATION ∈ str ← "polymorphic_identity"
+TRANSCRIPT ∈ bytes ← b"IDRIC_SOURCE_BEGIN\n" + SOURCE + bytes("""IDRIC_SOURCE_END
+IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN
+Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker
+Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker
+Rocq named declaration: ProofTerms.polymorphic_identity
+Rocq universe instance: @{[QuoteIdric.92]}
+Rocq global and local universe constraints, opacity, and dependency closure require independent validation
+Generated Idriç source must pass its own checker; translation does not certify logical preservation
+IDRIC_UNRESOLVED_OBLIGATIONS_END
+""".encode())
+
+
+class Controls(TestCase):
+    def test_frame_and_obligations(self ∈ Controls) → None:
+        frame ∈ tuple[bytes, bytes] ← qualify.extract(TRANSCRIPT, DECLARATION, "QuoteIdric")
+        self.assertEqual(frame[0], SOURCE)
+        mutations ∈ list[bytes] ← [b"", TRANSCRIPT + TRANSCRIPT, b"noise\n" + TRANSCRIPT,
+            TRANSCRIPT + b"noise", TRANSCRIPT.replace(b"_END", b""),
+            TRANSCRIPT.replace(b"require independent validation", b"proved"),
+            TRANSCRIPT.replace(b"UNRESOLVED", b"DISCHARGED"),
+            TRANSCRIPT.replace(b"polymorphic_identity", b"wrong_root"),
+            TRANSCRIPT.replace(b"Type([(lvar0)])", b"")]
+        for data in mutations:
+            with self.subTest(data=data), self.assertRaises(ValueError):
+                qualify.extract(data, DECLARATION, "QuoteIdric")
+
+    def test_universe_must_come_from_current_driver(self ∈ Controls) → None:
+        qualify.extract(TRANSCRIPT, DECLARATION, "QuoteIdric")
+        wrong ∈ bytes ← TRANSCRIPT.replace(b"QuoteIdric.92", b"QuoteSelector1.92")
+        with self.assertRaisesRegex(ValueError, "another driver"):
+            qualify.extract(wrong, DECLARATION, "QuoteIdric")
+
+    def test_swapped_selector_needs_a_specific_reduction_failure(self ∈ Controls) → None:
+        for index in [1, 2]:
+            source ∈ bytes ← ("pick = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ bound_" + str(index) + ")))\n").encode()
+            trial ∈ tuple[bytes, bytes, bytes] ← qualify.selector_reduction("pick", index, source)
+            reverse ∈ tuple[bytes, bytes, bytes] ← qualify.selector_reduction("pick", 3 - index, trial[1])
+            self.assertEqual(reverse[1], source)
+            self.assertIn(b"Bool True False = " + (b"True" if index == 1 else b"False"), trial[0])
+            self.assertIn(b"Bool False True = " + (b"False" if index == 1 else b"True"), trial[0])
+            with tempfile.TemporaryDirectory() as temporary:
+                directory ∈ Path ← Path(temporary).joinpath(str(index))
+                with patch.object(qualify, "run") as run:
+                    qualify.target(directory, source, "compiler", trial)
+                calls ∈ list[object] ← run.call_args_list
+                refusals ∈ list[bytes] ← []
+                for call in calls:
+                    args ∈ tuple[Path, str, list[str], bytes, dict[str, str]] ← call.args
+                    refusals.append(args[3])
+                self.assertEqual(refusals, [b"", b"missing_translation_witness", b"", b"", b"selector_forward"])
+                self.assertEqual(directory.joinpath("swapped/RocqBridge.idric").read_bytes(), trial[1])
+                self.assertEqual(directory.joinpath("reduced/RocqBridge.idric").read_bytes(), source + trial[0])
+                self.assertEqual(directory.joinpath("swapped_reduced/RocqBridge.idric").read_bytes(), trial[1] + trial[0])
+            with self.assertRaisesRegex(ValueError, "missing selector"):
+                qualify.selector_reduction("pick", index, trial[1])
+
+    def test_capture_changes_only_the_dependent_result(self ∈ Controls) → None:
+        source ∈ bytes ← qualify.SHADOW_SOURCE
+        trial ∈ tuple[bytes, bytes, bytes] ← qualify.shadow_reduction(source)
+        original ∈ list[bytes] ← source.splitlines()
+        captured ∈ list[bytes] ← trial[1].splitlines()
+        self.assertEqual(original[-1], captured[-1])
+        self.assertIn(b"(bound_1 = bound_1)", trial[1])
+        self.assertIn(b"the (False = False) (RocqBridge.shadowed_reflexivity Bool True False)", trial[0])
+        self.assertIn(b"the (True = True) (RocqBridge.shadowed_reflexivity Bool False True)", trial[0])
+        self.assertEqual(trial[2], b"inner_false")
+        with self.assertRaisesRegex(ValueError, "inner equality"):
+            qualify.shadow_reduction(trial[1])
+
+    def test_require_both_closed_roots_and_an_exposed_indirect_axiom(self ∈ Controls) → None:
+        roots ∈ list[str] ← ["polymorphic_identity", "shadowed_reflexivity"]
+        closed ∈ bytes ← b"Closed under the global context\n"
+        control ∈ bytes ← b"Axioms:\nmissing_body : forall A : Type, A -> A\n"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory ∈ Path ← Path(temporary)
+            with patch.object(qualify, "compile_rocq", return_value=closed + closed + control):
+                audit ∈ dict[str, object] ← qualify.check_assumptions(directory, roots)
+                self.assertEqual(audit["closed"], roots)
+            self.assertIn("Print Assumptions ProofTerms.shadowed_reflexivity.",
+                          directory.joinpath("Assumptions.v").read_text())
+            invalid ∈ list[bytes] ← [closed + control, closed + closed + closed,
+                                    closed + closed + bytes(control.replace(b"missing_body", b"other"))]
+            for transcript in invalid:
+                with patch.object(qualify, "compile_rocq", return_value=transcript):
+                    with self.assertRaisesRegex(ValueError, "source assumptions"):
+                        qualify.check_assumptions(directory, roots)
+
+    def test_equality_needs_both_interpretations_and_instances(self ∈ Controls) → None:
+        correspondence ∈ bytes ← ("Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: "
+                                 "prove the constructor, elimination and reduction correspondence\n").encode()
+        for declaration in ["reflexive_for_every_type", "shadowed_reflexivity"]:
+            driver ∈ str ← "QuoteShadow" if declaration == "shadowed_reflexivity" else "QuoteReflexivity"
+            lines ∈ list[bytes] ← TRANSCRIPT.replace(b"polymorphic_identity", declaration.encode()).replace(
+                b"QuoteIdric", driver.encode()).splitlines(True)
+            start ∈ int ← lines.index(b"IDRIC_UNRESOLVED_OBLIGATIONS_BEGIN\n")
+            lines.insert(start + 3, correspondence + b"Rocq eq_refl instance: @{[(lvar0)]}\n")
+            lines.insert(start + 2, correspondence + b"Rocq equality instance: @{[(lvar0)]}\n")
+            transcript ∈ bytes ← b"".join(lines)
+            qualify.extract(transcript, declaration, driver)
+            mutations ∈ list[bytes] ← [transcript.replace(correspondence, b"", 1),
+                transcript.replace(b"@{[(lvar0)]}", b"discharged"),
+                transcript.replace(b"eq_refl instance", b"equality instance")]
+            for mutation in mutations:
+                with self.assertRaises(ValueError):
+                    qualify.extract(mutation, declaration, driver)
+
+    def test_canned_identity_cannot_pass_for_changed_input(self ∈ Controls) → None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with patch.object(qualify, "compile_rocq", return_value=TRANSCRIPT), patch.object(qualify, "target") as target:
+                with self.assertRaises(ValueError):
+                    qualify.candidate(Path(temporary), "QuoteIdric", "select_new", SOURCE, 0)
+                with self.assertRaisesRegex(ValueError, "unexpected source"):
+                    qualify.candidate(Path(temporary), "QuoteIdric", DECLARATION, b"different", 0)
+                target.assert_not_called()
+
+    def test_success_text_with_failure_status(self ∈ Controls) → None:
+        # cat emits a complete valid frame before failing on the second file.
+        with tempfile.TemporaryDirectory() as temporary:
+            directory ∈ Path ← Path(temporary)
+            directory.joinpath("valid").write_bytes(TRANSCRIPT)
+            with self.assertRaisesRegex(RuntimeError, "exited 1"):
+                qualify.observe(directory, "liar", ["/usr/bin/cat", "valid", "missing"])
+            self.assertEqual(directory.joinpath("liar.stdout").read_bytes(), TRANSCRIPT)
+
+    def test_inert_checkers(self ∈ Controls) → None:
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in ["true", "false"]:
+                with self.subTest(name=name), self.assertRaises(RuntimeError):
+                    qualify.target(Path(temporary).joinpath(name), SOURCE, "/usr/bin/" + name, (b"", b"", b""))
+
+    def test_never_reuse_prior_output(self ∈ Controls) → None:
+        with tempfile.TemporaryDirectory() as temporary:
+            with self.assertRaises(FileExistsError):
+                qualify.qualify(Path(temporary))
+
+
+suite ∈ unittest.TestSuite ← unittest.defaultTestLoader.loadTestsFromTestCase(Controls)
+result ∈ unittest.TestResult ← unittest.TextTestRunner(verbosity=2).run(suite)
+if not result.wasSuccessful() or int(result.testsRun) != 10:
+    sys.exit(1)

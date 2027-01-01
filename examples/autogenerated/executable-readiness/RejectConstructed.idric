@@ -1,0 +1,5 @@
+module RejectConstructed
+import DisplayBoundary
+
+rejected : Text
+rejected = allow_after_display View_constructed

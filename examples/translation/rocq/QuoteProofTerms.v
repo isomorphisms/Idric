@@ -1,5 +1,5 @@
 (* Standalone recursive quotation probe. Success here only checks that
-   MetaRocq can quote these declarations. See qualify.py for the smaller
+   MetaRocq can quote these declarations. See qualify.pi for the smaller
    set of translations checked by Idriç. *)
 
 From MetaRocq.Template Require Import Loader.

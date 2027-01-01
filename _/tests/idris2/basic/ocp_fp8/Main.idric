@@ -1,0 +1,136 @@
+module Main
+
+-- Express the reference grid in units of one positive subnormal.
+-- E4M3 has eight codes per exponent and E5M2 has four.
+data Format = SignedE4M3 | SignedE5M2
+
+units_per_one : Format → Integer
+units_per_one SignedE4M3 = 512
+units_per_one SignedE5M2 = 65536
+
+codes_per_exponent : Format → Integer
+codes_per_exponent SignedE4M3 = 8
+codes_per_exponent SignedE5M2 = 4
+
+largest_finite_code : Format → Integer
+largest_finite_code SignedE4M3 = 126
+largest_finite_code SignedE5M2 = 123
+
+encodes : Format → Bool → Integer → Integer → Integer → Bool
+encodes SignedE4M3 zero_sign numerator denominator expected =
+  case e4m3_from_exact_fraction zero_sign numerator denominator of
+    Nothing ⇒ False
+    Just value ⇒ e4m3_code value ≟ cast expected
+encodes SignedE5M2 zero_sign numerator denominator expected =
+  case e5m2_from_exact_fraction zero_sign numerator denominator of
+    Nothing ⇒ False
+    Just value ⇒ e5m2_code value ≟ cast expected
+
+exactly : Format → Integer → Integer → Maybe (Integer, Integer) → Bool
+exactly _ _ _ Nothing = False
+exactly format code units (Just (numerator, denominator)) =
+  denominator > 0
+  && numerator × units_per_one format ≟ denominator × units
+  && encodes format (code >= 128) numerator denominator code
+
+-- Check all signs and classes directly. A finite payload returning Nothing
+-- must fail here even if the implementation would skip its round trip.
+finite : Format → Integer → Integer → Bool
+finite SignedE4M3 code units =
+  let payload : Bits8 = cast code
+      value = e4m3_from_code payload
+  in e4m3_code value ≟ payload
+     && e4m3_negative value ≟ (code >= 128)
+     && e4m3_is_zero value ≟ (units ≟ 0)
+     && not (e4m3_is_nan value)
+     && exactly SignedE4M3 code units (e4m3_finite_fraction value)
+finite SignedE5M2 code units =
+  let payload : Bits8 = cast code
+      value = e5m2_from_code payload
+  in e5m2_code value ≟ payload
+     && e5m2_negative value ≟ (code >= 128)
+     && e5m2_is_zero value ≟ (units ≟ 0)
+     && not (e5m2_is_nan value || e5m2_is_infinite value)
+     && exactly SignedE5M2 code units (e5m2_finite_fraction value)
+
+absent : Maybe value → Bool
+absent Nothing = True
+absent (Just _) = False
+
+nonfinite : Format → Integer → Bool
+nonfinite SignedE4M3 code =
+  let payload : Bits8 = cast code
+      value = e4m3_from_code payload
+  in e4m3_code value ≟ payload
+     && e4m3_negative value ≟ (code >= 128)
+     && not (e4m3_is_zero value)
+     && e4m3_is_nan value
+     && absent (e4m3_finite_fraction value)
+nonfinite SignedE5M2 code =
+  let payload : Bits8 = cast code
+      value = e5m2_from_code payload
+      infinite = code ≟ 124 || code ≟ 252
+  in e5m2_code value ≟ payload
+     && e5m2_negative value ≟ (code >= 128)
+     && not (e5m2_is_zero value)
+     && e5m2_is_nan value ≟ not infinite
+     && e5m2_is_infinite value ≟ infinite
+     && absent (e5m2_finite_fraction value)
+
+-- A nonzero rational owns its sign, even on underflow or saturation.
+both_signs : Format → Integer → Integer → Integer → Bool
+both_signs format numerator denominator expected =
+  encodes format False numerator denominator expected
+  && encodes format True numerator denominator expected
+  && encodes format False (-numerator) denominator (128 + expected)
+  && encodes format True (-numerator) denominator (128 + expected)
+
+-- On either side move a millionth of a subnormal from the exact midpoint.
+-- This also crosses exponent transitions where the spacing changes.
+boundary : Format → Integer → Integer → Integer → Bool → Bool
+boundary format code units step even_code =
+  let denominator = 1000000 × units_per_one format
+      midpoint = (2 × units + step) × 500000
+      nearest_even = if even_code then code else code + 1
+  in both_signs format (midpoint − 1) denominator code
+     && both_signs format midpoint denominator nearest_even
+     && both_signs format (midpoint + 1) denominator (code + 1)
+
+-- Unlike the Prelude decoder this does not split the payload into fields.
+-- The subnormal and first normal groups share a step of one unit.
+walk : Format → Number → Integer → Integer → Integer → Integer → Bool → Bool
+walk format remaining code units step next_change even_code =
+  let scale = units_per_one format
+      point = finite format code units && finite format (128 + code) (-units)
+              && encodes format False units scale code
+              && encodes format True (-units) scale (128 + code)
+  in point && case remaining of
+    Z ⇒ code ≟ largest_finite_code format
+    S rest ⇒
+      let wider = code ≟ next_change
+          spacing = if wider then 2 × step else step
+          change = if wider then next_change + codes_per_exponent format
+                            else next_change
+      in boundary format code units spacing even_code
+         && walk format rest (code + 1) (units + spacing) spacing change (not even_code)
+
+valid_grid : Format → Number → Bool
+valid_grid format intervals =
+  walk format intervals 0 0 1 (2 × codes_per_exponent format) True
+
+invalid_denominator : Integer → Bool
+invalid_denominator denominator =
+  absent (e4m3_from_exact_fraction False 1 denominator)
+  && absent (e5m2_from_exact_fraction False 1 denominator)
+
+main : IO ()
+main = do
+  printLn (valid_grid SignedE4M3 126)
+  printLn (valid_grid SignedE5M2 123)
+  printLn (all (nonfinite SignedE4M3) [127, 255])
+  printLn (all (nonfinite SignedE5M2) [124, 125, 126, 127, 252, 253, 254, 255])
+  printLn (both_signs SignedE4M3 1 1024 0 && both_signs SignedE4M3 1 2048 0)
+  printLn (both_signs SignedE5M2 1 131072 0 && both_signs SignedE5M2 1 262144 0)
+  printLn (both_signs SignedE4M3 448 1 126 && both_signs SignedE4M3 1000 1 126)
+  printLn (both_signs SignedE5M2 57344 1 123 && both_signs SignedE5M2 100000 1 123)
+  printLn (invalid_denominator 0 && invalid_denominator (-1))
