@@ -1,0 +1,4 @@
+module InvalidReverseSwap
+
+broken : E4M3 → E5M2
+broken value = value

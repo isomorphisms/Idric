@@ -7,6 +7,9 @@ out=${1:?absolute fresh output directory}
 mkdir "$out"
 expected_ref=${IDRIC_EXPECTED_REF:?expected compiler source revision}
 test "$(git -C "$IDRIC_REPO" rev-parse HEAD)" = "$expected_ref"
+ithon=${ITHON:-$IDRIC_REPO/runtime/ithon/ithon}
+test -x "$ithon"
+export ITHON_CHECK_RECEIPT="$out/ithon-checks.jsonl"
 # Record identity; the environment must already have the maintained Chez toolchain.
 "$IDRIC" --version > "$out/compiler-version.txt"
 git -C "$IDRIC_REPO" rev-parse HEAD > "$out/compiler-commit.txt"
@@ -20,7 +23,7 @@ for fixture in PlanMain CliMain; do
 done
 "$out/PlanMain" > "$out/actual.tsv"
 cmp "$src/expected.tsv" "$out/actual.tsv"
-python3 "$src/oracle.py" "$out/explanations.json" > "$out/oracle.tsv"
+"$ithon" "$src/oracle.pi" "$out/explanations.json" > "$out/oracle.tsv"
 cmp "$out/oracle.tsv" "$out/actual.tsv"
 # Positive import/type control above; only this one mismatched receipt must fail.
 if "$IDRIC" -Werror --check --source-dir "$src" --build-dir "$out/checked" "$src/RejectConstructed.idric" > "$out/negative.log" 2>&1; then
@@ -38,5 +41,6 @@ printf 'diagnostic fixture\n' > "$out/diagnostic.expected"
 cmp "$out/diagnostic.expected" "$out/cli.err"
 if "$out/CliMain" 41 --diagnostics "$out/nonexistent" > "$out/cli.out" 2> "$out/cli.err"; then exit 1; fi
 cmp "$out/cli.expected" "$out/cli.out"
-python3 -B "$src/runtime_model.py" "$out/CliMain"
+"$ithon" "$src/runtime_model.pi" "$out/CliMain"
+test -s "$ITHON_CHECK_RECEIPT"
 printf 'graph\tPASS\ncontradictory-receipt-typecheck\tREFUSED\ncli\tPASS\n' > "$out/receipt.tsv"

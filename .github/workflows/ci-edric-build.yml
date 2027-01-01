@@ -96,6 +96,9 @@ jobs:
       - name: Execute Idriç multiplication and division glyph regression
         run: ./edric test --only idris2/basic/edric011
 
+      - name: Check signed OCP FP8 values, rounding boundaries and type errors
+        run: ./edric test --only idris2/basic/ocp_fp8
+
       - name: Fetch the direct Linux x86-64 encoder for the division witness
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
