@@ -164,6 +164,12 @@ jobs:
       - name: Inherited Idris prefix fixity compatibility
         run: ./edric test --only idris2/misc/import009
 
+      - name: Check expected Rocq-to-Idriç candidate (not proof transport)
+        run: ./edric test --only idris2/basic/rocq001
+
+      - name: Check expected Rocq reflexivity candidate (not preservation)
+        run: ./edric test --only idris2/basic/rocq002
+
       - name: Check named and nested with clauses in Idris and IDE mode
         run: |
           for suite in idris2/with/with005 idris2/with/with010 idris2/with/with012 ideMode/ideMode014; do

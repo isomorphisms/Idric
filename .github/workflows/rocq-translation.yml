@@ -1,0 +1,80 @@
+name: Rocq translation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'examples/translation/rocq/**'
+      - '.github/workflows/rocq-translation.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rocq-translation-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quotation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      OPAMYES: '1'
+      OPAMJOBS: '3'
+      OPAMROOT: ${{ github.workspace }}/.rocq-opam
+      BRIDGE: examples/translation/rocq
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Use the same checked Ithon frontend as the compiler process tests
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: isomorphisms/ithon
+          ref: d6e83969f82512e920fb17b44326cb54f31d015c
+          path: .rocq-ithon
+          persist-credentials: false
+      - name: Exercise failure controls before bootstrapping
+        env:
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/rocq-frontend.jsonl
+        run: .rocq-ithon/ithon "$BRIDGE/test_qualify.pi"
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y opam rsync build-essential libgmp-dev pkg-config
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          repository: rocq-prover/opam
+          ref: 39ff49be3a18fbb4e1b482004f793b3d7c026a0d
+          path: .rocq-packages
+          persist-credentials: false
+      - name: Build pinned Template plugin and dependencies
+        run: |
+          opam init --bare --disable-sandboxing --no-setup
+          opam switch create qualification ocaml-base-compiler.4.14.2
+          opam repo add rocq-released "$PWD/.rocq-packages/released"
+          for package in utils common template; do
+            opam pin add -n "rocq-metarocq-$package" "git+https://github.com/MetaRocq/metarocq.git#23018834b4b903a781da06b3b4db333fdc01b56a"
+          done
+          mapfile -t packages < "$BRIDGE/opam-packages.txt"
+          opam install "${packages[@]}"
+          opam switch export "$RUNNER_TEMP/qualification.export"
+      - name: Bootstrap this Idriç revision
+        run: ./edric all
+      - name: Check actual translations and require specific refusals
+        env:
+          ITHON_CHECK_RECEIPT: ${{ runner.temp }}/rocq-frontend.jsonl
+        run: opam exec -- .rocq-ithon/ithon "$BRIDGE/qualify.pi" "$RUNNER_TEMP/translation"
+      - name: Retain inputs, transcripts, generated sources, open obligations and exits
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: rocq-translation-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/rocq-frontend.jsonl
+            ${{ runner.temp }}/qualification.export
+            ${{ runner.temp }}/translation/
+            !${{ runner.temp }}/translation/**/*.vo*
+            !${{ runner.temp }}/translation/**/*.glob
+            !${{ runner.temp }}/translation/**/build/
