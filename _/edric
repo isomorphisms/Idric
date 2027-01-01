@@ -5,6 +5,12 @@ repo_root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 toolchain_dir=${EDRIC_TOOLCHAIN_DIR:-"$repo_root/.tools"}
 scheme="$toolchain_dir/bin/scheme"
 make_command=${MAKE:-make}
+if [ "$(uname -s)" = NetBSD ]; then
+    # Both the Chez and compiler makefiles use GNU make syntax.
+    make_command=${MAKE:-gmake}
+    MAKE="$make_command"
+    export MAKE
+fi
 
 # Bootstrap stage 2 runs the compiler produced by stage 1. That compiler
 # invokes its Chez backend as `scheme`, so the private pinned toolchain must be

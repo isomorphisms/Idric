@@ -26,17 +26,29 @@ fail() {
 scheme_is_threaded() {
     candidate=$1
     [ -x "$candidate" ] || return 1
-    result=$(printf '(display (threaded?))\n(newline)\n' | "$candidate" --quiet 2>/dev/null | tail -n 1) || return 1
-    [ "$result" = '#t' ]
+    result=$(printf '%s\n' '(display (list (scheme-version) (threaded?) (machine-type)))' |
+        "$candidate" --quiet 2>/dev/null) || return 1
+    case "$result" in
+        "(Chez Scheme Version $chez_version #t "*) ;;
+        *) return 1 ;;
+    esac
+    if [ "$host_system" = NetBSD ]; then
+        [ "$result" = "(Chez Scheme Version $chez_version #t tpb64l)" ] || return 1
+    fi
 }
 
 sha256_file() {
-    if command -v sha256sum >/dev/null 2>&1; then
+    if [ "$host_system" = NetBSD ]; then
+        # Also available on NetBSD 9.3, where sha256(1) may be absent.
+        cksum -a SHA256 -q "$1"
+    elif command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$1" | awk '{print $1}'
+    elif command -v sha256 >/dev/null 2>&1; then
+        sha256 -q "$1"
     elif command -v shasum >/dev/null 2>&1; then
         shasum -a 256 "$1" | awk '{print $1}'
     else
-        fail 'sha256sum or shasum is required'
+        fail 'sha256sum, sha256, or shasum is required'
     fi
 }
 
@@ -55,6 +67,12 @@ fetch_archive() {
 
     mv "$partial" "$destination"
 }
+
+host_system=$(uname -s)
+if [ "$host_system" = NetBSD ]; then
+    [ "$(id -u)" -ne 0 ] || fail 'use an unprivileged NetBSD account'
+    [ "$(uname -m)" = amd64 ] || fail 'the NetBSD bootstrap requires amd64'
+fi
 
 if scheme_is_threaded "$scheme_link"; then
     printf '%s\n' "$scheme_link"
@@ -78,7 +96,12 @@ rm -rf "$source_dir" "$build_dir" "$prefix"
 unpack_dir="$toolchain_dir/src/.ChezScheme-${chez_version}.unpack"
 rm -rf "$unpack_dir"
 mkdir -p "$unpack_dir" "$build_dir"
-tar --no-same-owner -xzf "$archive" -C "$unpack_dir"
+if [ "$host_system" = NetBSD ]; then
+    # NetBSD tar extracts as the invoking user. Do not restore archive owners.
+    tar -xzf "$archive" -C "$unpack_dir"
+else
+    tar --no-same-owner -xzf "$archive" -C "$unpack_dir"
+fi
 
 extracted_source=''
 for candidate in "$unpack_dir"/*; do
@@ -102,12 +125,30 @@ fi
 
 (
     cd "$build_dir"
-    "$source_dir/configure" \
-        --threads \
-        --disable-x11 \
-        --disable-curses \
-        --as-is \
+    set -- --threads --disable-x11 --disable-curses --as-is \
         --installprefix="$prefix"
+    if [ "$host_system" = NetBSD ]; then
+        # Use threaded little-endian 64-bit Chez bytecode. The compiler
+        # still calls its native support library through the foreign interface.
+        ffi=${EDRIC_LIBFFI_PREFIX:-/usr/pkg}
+        set -- "$@" --machine=tpb64l --enable-libffi \
+            "CFLAGS+=-I$ffi/include" "LDFLAGS+=-L$ffi/lib -Wl,-R,$ffi/lib"
+    fi
+    "$source_dir/configure" "$@"
+    if [ "$host_system" = NetBSD ]; then
+        # Only adjust the known amd64 configuration in this private build.
+        # Keep host memory protections intact. If they prevent Scheme from
+        # running, the build or threaded smoke must fail.
+        config=tpb64l/Mf-config
+        grep -Fxq 'm=tpb64l' "$config" &&
+        grep -Fxq 'flagsm=ta6nb' "$config" &&
+        grep -Fxq 'enablelibffi=yes' "$config" &&
+        grep -Fxq 'exePostStep=paxctl +m' "$config" ||
+            fail 'unexpected threaded NetBSD/amd64 Chez configuration'
+        sed 's/^exePostStep=paxctl +m$/exePostStep=:/' "$config" > "$config.new"
+        grep -Fxq 'exePostStep=:' "$config.new" || fail 'could not select the default post-link step'
+        mv "$config.new" "$config"
+    fi
     "$make_command" -j"$jobs"
     "$make_command" install
 )

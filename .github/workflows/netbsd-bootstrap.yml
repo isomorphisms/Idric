@@ -1,0 +1,98 @@
+name: NetBSD compiler bootstrap
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/netbsd-bootstrap.yml'
+      - 'edric'
+      - '_/edric'
+      - '_/scripts/ensure-chez.sh'
+      - '_/bootstrap*/**'
+      - '_/bootstrap*.sh'
+      - '_/config.mk'
+      - '_/Makefile'
+      - '_/support/**'
+      - '_/tests/idris2/basic/edric003/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unprivileged-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["9.3", "11.0"]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Pack the exact revision and fetch the source archive for guest verification
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          git archive -o source.tar HEAD
+          sha256sum source.tar | cut -d' ' -f1 > source.sha256
+          curl --fail --location --retry 3 -o csv10.4.1.tar.gz https://github.com/cisco/ChezScheme/releases/download/v10.4.1/csv10.4.1.tar.gz
+          curl --fail --location --retry 3 -o make-4.4.1.tar.gz https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+          curl --fail --location --retry 3 -o libffi-3.4.6.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz
+      - name: Bootstrap as a regular NetBSD user and execute the choice fixture
+        uses: vmactions/netbsd-vm@c8a0d7ddb84619a7a8cc4e652efa7950b3fd9f92
+        with:
+          release: ${{ matrix.release }}
+          arch: x86_64
+          copyback: false
+          run: |
+            set -eu
+            uname -srm
+            test "$(uname -s)" = NetBSD
+            test "$(uname -m)" = amd64
+            test "$(uname -r)" = "${{ matrix.release }}"
+            cd "$GITHUB_WORKSPACE"
+            test "$(cksum -a SHA256 -q source.tar)" = "$(cat source.sha256)"
+            /usr/sbin/useradd -m -s /bin/sh builder
+            cp source.tar csv10.4.1.tar.gz make-4.4.1.tar.gz libffi-3.4.6.tar.gz /home/builder/
+            su - builder -c '/bin/sh -se' <<'BUILD'
+            set -eu
+            export PATH="$HOME/tools/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            id
+            test "$(id -u)" -ne 0
+            cd "$HOME"
+            # 9.3's package mirrors no longer provide GNU make. Build the
+            # same private prerequisites on both releases without pkg_add.
+            test "$(cksum -a SHA256 -q make-4.4.1.tar.gz)" = dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+            test "$(cksum -a SHA256 -q libffi-3.4.6.tar.gz)" = b0dea9df23c863a7a50e825440f3ebffabd65df1497108e5d437747843895a4e
+            mkdir -p "$HOME/tools/bin"
+            tar -xzf make-4.4.1.tar.gz
+            (cd make-4.4.1 && ./configure --without-guile --disable-nls && sh build.sh)
+            cp make-4.4.1/make "$HOME/tools/bin/gmake"
+            ln -s gmake "$HOME/tools/bin/make"
+            gmake --version
+            export EDRIC_LIBFFI_PREFIX="$HOME/tools"
+            tar -xzf libffi-3.4.6.tar.gz
+            (cd libffi-3.4.6 && ./configure --disable-docs --prefix="$HOME/tools" && gmake -j2 && gmake install)
+            mkdir source
+            tar -xf source.tar -C source
+            export CHEZ_ARCHIVE="$HOME/csv10.4.1.tar.gz" JOBS=2
+            cd source
+            ./edric scheme
+            scheme="$PWD/_/.tools/bin/scheme"
+            result=$(printf '%s\n' '(display (list (scheme-version) (threaded?) (machine-type)))' | "$scheme" --quiet)
+            echo "$result"
+            test "$result" = '(Chez Scheme Version 10.4.1 #t tpb64l)'
+            ./edric bootstrap
+            export PATH="$PWD/_/.tools/bin:$PATH"
+            export CHEZ="$scheme" IDRIS2_PREFIX="$PWD/_/bootstrap-build"
+            export IDRIS2_PATH="$PWD/_/libs/prelude/build/ttc:$PWD/_/libs/base/build/ttc"
+            compiler="$PWD/_/build/exec/idris2"
+            "$compiler" --version
+            cd _/tests/idris2/basic/edric003
+            "$compiler" --cg chez -o choices Main.idric
+            ./build/exec/choices > observed
+            diff -u expected observed
+            echo 'Verified Idriç choice output on NetBSD'
+            BUILD
