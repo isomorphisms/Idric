@@ -20,7 +20,7 @@ permissions:
 jobs:
   unprivileged-build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 145
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +36,7 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$EXPECTED"
           git archive -o source.tar HEAD
-          sha256sum source.tar
+          sha256sum source.tar | cut -d' ' -f1 > source.sha256
           curl --fail --location --retry 3 -o csv10.4.1.tar.gz https://github.com/cisco/ChezScheme/releases/download/v10.4.1/csv10.4.1.tar.gz
       - name: Bootstrap as a regular NetBSD user and execute the choice fixture
         uses: vmactions/netbsd-vm@c8a0d7ddb84619a7a8cc4e652efa7950b3fd9f92
@@ -51,9 +51,12 @@ jobs:
             test "$(uname -m)" = amd64
             test "$(uname -r)" = "${{ matrix.release }}"
             cd "$GITHUB_WORKSPACE"
-            sha256 -q source.tar
+            test "$(cksum -a SHA256 -q source.tar)" = "$(cat source.sha256)"
             if ! command -v gmake >/dev/null; then
               /usr/sbin/pkg_add gmake
+            fi
+            if ! /usr/sbin/pkg_info -e 'libffi-[0-9]*'; then
+              /usr/sbin/pkg_add libffi
             fi
             /usr/sbin/useradd -m -s /bin/sh builder
             cp source.tar csv10.4.1.tar.gz /home/builder/
@@ -72,7 +75,7 @@ jobs:
             scheme="$PWD/_/.tools/bin/scheme"
             result=$(printf '%s\n' '(display (list (scheme-version) (threaded?) (machine-type)))' | "$scheme" --quiet)
             echo "$result"
-            test "$result" = '(Chez Scheme Version 10.4.1 #t ta6nb)'
+            test "$result" = '(Chez Scheme Version 10.4.1 #t tpb64l)'
             ./edric bootstrap
             export PATH="$PWD/_/.tools/bin:$PATH"
             export CHEZ="$scheme" IDRIS2_PREFIX="$PWD/_/bootstrap-build"

@@ -33,15 +33,17 @@ scheme_is_threaded() {
         *) return 1 ;;
     esac
     if [ "$host_system" = NetBSD ]; then
-        [ "$result" = "(Chez Scheme Version $chez_version #t ta6nb)" ] || return 1
+        [ "$result" = "(Chez Scheme Version $chez_version #t tpb64l)" ] || return 1
     fi
 }
 
 sha256_file() {
-    if command -v sha256sum >/dev/null 2>&1; then
+    if [ "$host_system" = NetBSD ]; then
+        # Also available on NetBSD 9.3, where sha256(1) may be absent.
+        cksum -a SHA256 -q "$1"
+    elif command -v sha256sum >/dev/null 2>&1; then
         sha256sum "$1" | awk '{print $1}'
     elif command -v sha256 >/dev/null 2>&1; then
-        # NetBSD base supplies sha256(1), not necessarily GNU sha256sum.
         sha256 -q "$1"
     elif command -v shasum >/dev/null 2>&1; then
         shasum -a 256 "$1" | awk '{print $1}'
@@ -126,30 +128,21 @@ fi
     set -- --threads --disable-x11 --disable-curses --as-is \
         --installprefix="$prefix"
     if [ "$host_system" = NetBSD ]; then
-        # Chez 10.4.1 selects its page-write brackets via c/version.h.
-        # Append the definition without replacing configure's thread flags.
-        set -- "$@" CFLAGS+=-DWRITE_XOR_EXECUTE_CODE
-        # NetBSD mmap(2) requires the future protection at allocation time.
-        # Reserve it on Chez code segments only. The initial mapping stays
-        # writable and non-executable. Chez switches between RW and RX.
-        header="$source_dir/c/version.h"
-        original='#  define S_PROT_CODE (PROT_WRITE | PROT_READ)'
-        netbsd='#  define S_PROT_CODE (PROT_WRITE | PROT_READ | PROT_MPROTECT(PROT_EXEC))'
-        [ "$(grep -Fxc "$original" "$header")" = 1 ] ||
-            fail 'unexpected Chez code allocation flags'
-        sed "s/^$original\$/$netbsd/" "$header" > "$header.new"
-        grep -Fxq "$netbsd" "$header.new" ||
-            fail 'could not declare NetBSD code mapping protections'
-        mv "$header.new" "$header"
+        # Use threaded little-endian 64-bit Chez bytecode. The compiler
+        # still calls its native support library through the foreign interface.
+        ffi=${EDRIC_LIBFFI_PREFIX:-/usr/pkg}
+        set -- "$@" --machine=tpb64l --enable-libffi \
+            "CFLAGS+=-I$ffi/include" "LDFLAGS+=-L$ffi/lib -Wl,-R,$ffi/lib"
     fi
     "$source_dir/configure" "$@"
     if [ "$host_system" = NetBSD ]; then
         # Only adjust the known amd64 configuration in this private build.
         # Keep host memory protections intact. If they prevent Scheme from
         # running, the build or threaded smoke must fail.
-        config=ta6nb/Mf-config
-        grep -Fxq 'm=ta6nb' "$config" &&
-        grep -Eq '^CFLAGS=.*[[:space:]=]-DWRITE_XOR_EXECUTE_CODE([[:space:]]|$)' "$config" &&
+        config=tpb64l/Mf-config
+        grep -Fxq 'm=tpb64l' "$config" &&
+        grep -Fxq 'flagsm=ta6nb' "$config" &&
+        grep -Fxq 'enablelibffi=yes' "$config" &&
         grep -Fxq 'exePostStep=paxctl +m' "$config" ||
             fail 'unexpected threaded NetBSD/amd64 Chez configuration'
         sed 's/^exePostStep=paxctl +m$/exePostStep=:/' "$config" > "$config.new"
