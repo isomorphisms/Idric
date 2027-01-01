@@ -38,6 +38,8 @@ jobs:
           git archive -o source.tar HEAD
           sha256sum source.tar | cut -d' ' -f1 > source.sha256
           curl --fail --location --retry 3 -o csv10.4.1.tar.gz https://github.com/cisco/ChezScheme/releases/download/v10.4.1/csv10.4.1.tar.gz
+          curl --fail --location --retry 3 -o make-4.4.1.tar.gz https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz
+          curl --fail --location --retry 3 -o libffi-3.4.6.tar.gz https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz
       - name: Bootstrap as a regular NetBSD user and execute the choice fixture
         uses: vmactions/netbsd-vm@c8a0d7ddb84619a7a8cc4e652efa7950b3fd9f92
         with:
@@ -52,21 +54,27 @@ jobs:
             test "$(uname -r)" = "${{ matrix.release }}"
             cd "$GITHUB_WORKSPACE"
             test "$(cksum -a SHA256 -q source.tar)" = "$(cat source.sha256)"
-            if ! command -v gmake >/dev/null; then
-              /usr/sbin/pkg_add gmake
-            fi
-            if ! /usr/sbin/pkg_info -e 'libffi-[0-9]*'; then
-              /usr/sbin/pkg_add libffi
-            fi
             /usr/sbin/useradd -m -s /bin/sh builder
-            cp source.tar csv10.4.1.tar.gz /home/builder/
+            cp source.tar csv10.4.1.tar.gz make-4.4.1.tar.gz libffi-3.4.6.tar.gz /home/builder/
             su - builder -c '/bin/sh -se' <<'BUILD'
             set -eu
-            export PATH="/usr/pkg/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+            export PATH="$HOME/tools/bin:/usr/bin:/bin:/usr/sbin:/sbin"
             id
             test "$(id -u)" -ne 0
-            gmake --version
             cd "$HOME"
+            # 9.3's package mirrors no longer provide GNU make. Build the
+            # same private prerequisites on both releases without pkg_add.
+            test "$(cksum -a SHA256 -q make-4.4.1.tar.gz)" = dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3
+            test "$(cksum -a SHA256 -q libffi-3.4.6.tar.gz)" = b0dea9df23c863a7a50e825440f3ebffabd65df1497108e5d437747843895a4e
+            mkdir -p "$HOME/tools/bin"
+            tar -xzf make-4.4.1.tar.gz
+            (cd make-4.4.1 && ./configure --without-guile --disable-nls && sh build.sh)
+            cp make-4.4.1/make "$HOME/tools/bin/gmake"
+            ln -s gmake "$HOME/tools/bin/make"
+            gmake --version
+            export EDRIC_LIBFFI_PREFIX="$HOME/tools"
+            tar -xzf libffi-3.4.6.tar.gz
+            (cd libffi-3.4.6 && ./configure --disable-docs --prefix="$HOME/tools" && gmake -j2 && gmake install)
             mkdir source
             tar -xf source.tar -C source
             export CHEZ_ARCHIVE="$HOME/csv10.4.1.tar.gz" JOBS=2
