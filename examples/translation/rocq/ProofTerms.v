@@ -24,6 +24,17 @@ Polymorphic Definition reflexive_for_every_type
   (A : Type) (value : A) : value = value :=
   eq_refl.
 
+(* The second value shadows the first in both the result and the proof.
+   A translator that captures the outer value still emits a well-typed Refl. *)
+Polymorphic Definition shadowed_reflexivity (A : Type) (value : A) :
+    forall value : A, value = value :=
+  fun value : A => @eq_refl A value.
+
+Example inner_false :
+    shadowed_reflexivity bool true false = @eq_refl bool false := eq_refl.
+Example inner_true :
+    shadowed_reflexivity bool false true = @eq_refl bool true := eq_refl.
+
 Definition successor_injective
   (left right : nat)
   (equal_successors : S left = S right) : left = right :=

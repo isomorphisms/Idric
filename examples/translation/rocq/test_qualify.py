@@ -47,13 +47,13 @@ IDRIC_UNRESOLVED_OBLIGATIONS_END
     def test_swapped_selector_needs_a_specific_reduction_failure(self):
         for index in (1, 2):
             source = (f"pick = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ bound_{index})))\n").encode()
-            checks, swapped = qualify.selector_reduction("pick", index, source)
+            checks, swapped, diagnostic = qualify.selector_reduction("pick", index, source)
             self.assertEqual(qualify.selector_reduction("pick", 3-index, swapped)[1], source)
             self.assertIn(b"Bool True False = " + (b"True" if index == 1 else b"False"), checks)
             self.assertIn(b"Bool False True = " + (b"False" if index == 1 else b"True"), checks)
             directory = self.root / str(index)
             with patch.object(qualify, "run") as run:
-                qualify.target(directory, source, reduction=(checks, swapped))
+                qualify.target(directory, source, reduction=(checks, swapped, diagnostic))
             self.assertEqual([c.kwargs.get("rejection") for c in run.call_args_list],
                              [None, b"missing_translation_witness", None, None, b"selector_forward"])
             for test, expected in (("swapped", swapped), ("reduced", source + checks),
@@ -61,6 +61,31 @@ IDRIC_UNRESOLVED_OBLIGATIONS_END
                 self.assertEqual((directory / test / "RocqBridge.idric").read_bytes(), expected)
             with self.assertRaisesRegex(ValueError, "missing selector"):
                 qualify.selector_reduction("pick", index, swapped)
+
+    def test_capture_changes_only_the_dependent_result(self):
+        source = qualify.SHADOW_SOURCE
+        proofs, captured, diagnostic = qualify.shadow_reduction(source)
+        self.assertEqual(source.splitlines()[-1], captured.splitlines()[-1])
+        self.assertIn(b"(bound_1 = bound_1)", captured)
+        self.assertIn(b"the (False = False) (RocqBridge.shadowed_reflexivity Bool True False)", proofs)
+        self.assertIn(b"the (True = True) (RocqBridge.shadowed_reflexivity Bool False True)", proofs)
+        self.assertEqual(diagnostic, b"inner_false")
+        with self.assertRaisesRegex(ValueError, "inner equality"):
+            qualify.shadow_reduction(captured)
+
+    def test_require_both_closed_roots_and_an_exposed_indirect_axiom(self):
+        probes = [("QuoteIdric", "polymorphic_identity"), ("QuoteShadow", "shadowed_reflexivity")]
+        closed = b"Closed under the global context\n"
+        control = b"Axioms:\nmissing_body : forall A : Type, A -> A\n"
+        with patch.object(qualify, "compile_rocq", return_value=2 * closed + control):
+            self.assertEqual(qualify.check_assumptions(self.root, probes)["closed"],
+                             ["polymorphic_identity", "shadowed_reflexivity"])
+        self.assertIn("Print Assumptions ProofTerms.shadowed_reflexivity.",
+                      (self.root / "Assumptions.v").read_text())
+        for invalid in (closed + control, 3 * closed, 2 * closed + control.replace(b"missing_body", b"other")):
+            with patch.object(qualify, "compile_rocq", return_value=invalid), \
+                    self.assertRaisesRegex(ValueError, "source assumptions"):
+                qualify.check_assumptions(self.root, probes)
 
     def test_equality_needs_both_interpretations_and_instances(self):
         declaration = "reflexive_for_every_type"

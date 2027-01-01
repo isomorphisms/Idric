@@ -54,7 +54,7 @@ def extract(transcript, declaration, driver=None):
     lines = obligations.decode().splitlines()
     universe = re.escape("Transport and validate Rocq universe sort Type([(lvar0)]) in the Idriç checker")
     patterns = [universe]
-    if declaration == "reflexive_for_every_type":
+    if declaration in ("reflexive_for_every_type", "shadowed_reflexivity"):
         equality = re.escape("Rocq Corelib.Init.Logic.eq / eq_refl to Idriç (=) / Refl: "
                              "prove the constructor, elimination and reduction correspondence")
         patterns += [equality, re.escape("Rocq equality instance: @{[(lvar0)]}"), universe, equality,
@@ -63,7 +63,7 @@ def extract(transcript, declaration, driver=None):
         patterns += [universe]
     patterns += [
         re.escape("Rocq named declaration: ProofTerms." + declaration),
-        r"Rocq universe instance: @\{\[Quote(?:Selector[12]|Idric|Reflexivity)\.[0-9]+\]\}",
+        r"Rocq universe instance: @\{\[Quote(?:Selector[12]|Idric|Reflexivity|Shadow)\.[0-9]+\]\}",
         "Rocq global and local universe constraints, opacity, and dependency closure require independent validation",
         "Generated Idriç source must pass its own checker; translation does not certify logical preservation",
     ]
@@ -93,13 +93,13 @@ def target(directory, source, compiler=COMPILER, *, reduction=None):
     (broken / path.name).write_bytes(source.rsplit(b" = ", 1)[0] + b" = " + token + b"\n")
     run(broken, "reject", command, rejection=token, env=env)
     if reduction is not None:
-        statements, swapped = reduction
-        # Compile in disjoint directories. The ordinary source and the swapped
-        # selector must both typecheck before testing either reduction.
+        statements, swapped, expected_failure = reduction
+        # Compile in disjoint directories. Both the candidate and its
+        # wrong-binder control must typecheck before testing the reductions.
         for label, program, expected_error in (
             ("swapped", swapped, None),
             ("reduced", source + statements, None),
-            ("swapped_reduced", swapped + statements, b"selector_forward"),
+            ("swapped_reduced", swapped + statements, expected_failure),
         ):
             separate = directory / label
             separate.mkdir()
@@ -123,11 +123,53 @@ def selector_reduction(name, index, source):
              "selector_forward = Refl\n"
              f"\nselector_backward : (RocqBridge.{name} Bool False True = {backward})\n"
              "selector_backward = Refl\n").encode()
-    return proof, swapped
+    return proof, swapped, b"selector_forward"
+
+
+SHADOW_SOURCE = (
+    "module RocqBridge\n\n"
+    "shadowed_reflexivity : (bound_0 : Type) → (bound_1 : bound_0) → "
+    "(bound_2 : bound_0) → (bound_2 = bound_2)\n"
+    "shadowed_reflexivity = (\\bound_0 ⇒ (\\bound_1 ⇒ (\\bound_2 ⇒ Refl)))\n"
+).encode()
+
+
+def shadow_reduction(source):
+    # Refl alone also checks against the captured type. Instantiate the
+    # equality at the independently known inner value before reducing it.
+    inner = b"(bound_2 = bound_2)"
+    if source.count(inner) != 1:
+        raise ValueError("missing dependent inner equality")
+    captured = source.replace(inner, b"(bound_1 = bound_1)")
+    proofs = (
+        "\ninner_false : (the (False = False) "
+        "(RocqBridge.shadowed_reflexivity Bool True False) = Refl)\n"
+        "inner_false = Refl\n"
+        "\ninner_true : (the (True = True) "
+        "(RocqBridge.shadowed_reflexivity Bool False True) = Refl)\n"
+        "inner_true = Refl\n"
+    ).encode()
+    return proofs, captured, b"inner_false"
 
 
 def compile_rocq(directory, name):
     return run(directory, name, ["rocq", "compile", "-q", "-color", "off", name + ".v"])
+
+
+def check_assumptions(directory, probes):
+    declarations = [probe[1] for probe in probes]
+    # Query the Rocq kernel separately from the quotation plugin. The final
+    # declaration uses the test axiom indirectly and must expose it.
+    commands = ["Require Import ProofTerms QuoteRejections."]
+    commands.extend(f"Print Assumptions ProofTerms.{name}." for name in declarations)
+    commands.append("Print Assumptions QuoteRejections.uses_global.")
+    (directory / "Assumptions.v").write_text("\n".join(commands) + "\n")
+    output = compile_rocq(directory, "Assumptions")
+    closed = rb"Closed under the global context\s+" * len(declarations)
+    control = rb"Axioms:\s+(?:QuoteRejections\.)?missing_body\s*:\s*forall A : Type,\s*A -> A"
+    if not re.fullmatch(closed + control, output.strip()):
+        raise ValueError(f"unexpected source assumptions: {output!r}")
+    return dict(closed=declarations, axiom_control="uses_global", transcript=digest(output))
 
 
 def candidate(directory, driver, declaration, expected, selector=None):
@@ -137,11 +179,13 @@ def candidate(directory, driver, declaration, expected, selector=None):
         raise ValueError(f"{driver} emitted unexpected source: {source!r}")
     (directory / (driver + ".open")).write_bytes(obligations)
     reduction = selector_reduction(declaration, selector, source) if selector is not None else None
+    if driver == "QuoteShadow":
+        reduction = shadow_reduction(source)
     target(directory / driver, source, reduction=reduction)
     record = dict(driver=driver, source=digest(source), transcript=digest(transcript),
                   open_obligations=digest(obligations))
     if reduction:
-        proof, swapped = reduction
+        proof, swapped, _ = reduction
         record.update(reduction=digest(source + proof), swapped=digest(swapped),
                       swapped_reduction_rejected=digest(swapped + proof))
     return record
@@ -192,19 +236,26 @@ def qualify(directory):
         compile_rocq(directory, name)
     if compile_rocq(directory, "QuoteRejections") != REJECTIONS:
         raise ValueError("wrong rejection diagnostics")
+    (directory / "QuoteShadow.v").write_text(
+        (HERE / "QuoteReflexivity.v").read_text()
+        .replace("reflexive_for_every_type", "shadowed_reflexivity")
+        .replace("quoted_reflexivity", "shadowed_reflexivity"))
     probes.extend([
         ("QuoteIdric", "polymorphic_identity", (HERE / "expected/RocqBridge.idric").read_bytes()),
         ("QuoteReflexivity", "reflexive_for_every_type",
          (HERE / "expected/reflexivity/RocqBridge.idric").read_bytes()),
+        ("QuoteShadow", "shadowed_reflexivity", SHADOW_SOURCE),
     ])
+    assumptions = check_assumptions(directory, probes)
     cases = [candidate(directory, *probe) for probe in probes]
     receipt = dict(head=head, cases=cases, logical_preservation="UNPROVED",
+                   source_assumptions=assumptions,
                    compiler={str(p.relative_to(ROOT)): digest(p.read_bytes())
                              for p in [COMPILER, *COMPILER.with_name("idris2_app").glob("*")]
                              if p.is_file()},
                    inputs={p.name: digest(p.read_bytes()) for p in directory.glob("*.v")})
     (directory / "checked.json").write_text(json.dumps(receipt, indent=2) + "\n")
-    print("Four generated candidates checked. Logical preservation UNPROVED.")
+    print(f"{len(cases)} generated candidates checked. Logical preservation UNPROVED.")
 
 
 if __name__ == "__main__":

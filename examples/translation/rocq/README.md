@@ -4,14 +4,16 @@
 
 ## Implementation state
 
-The [translation job](../../../.github/workflows/rocq-translation.yml) checks four generated Idriç files. The two functions below have identical types. A translator that always selects the innermost variable can pass a typecheck and still get the first function wrong.
+The [translation job](../../../.github/workflows/rocq-translation.yml) checks five generated Idriç files. The two functions below have identical types. A translator that always selects the innermost variable can pass a typecheck and still get the first function wrong.
 
 ```coq
 Polymorphic Definition first (A : Type) (outer inner : A) : A := outer.
 Polymorphic Definition second (A : Type) (outer inner : A) : A := inner.
 ```
 
-[qualify.py](qualify.py) gives these declarations fresh names on each run and checks that the equations end in `bound_1` and `bound_2` respectively. It also quotes identity and reflexivity. The two handwritten files serve only as byte comparisons in this job.
+[qualify.py](qualify.py) gives these declarations fresh names on each run and checks that the equations end in `bound_1` and `bound_2` respectively. It also quotes identity, reflexivity and a proof under a shadowed name. The two handwritten files serve only as byte comparisons in this job.
+
+In [the shadowing example](ProofTerms.v), both arguments are called `value`. The second occurs in the result type. If the emitter accidentally captures the first, the same proof body `Refl` still typechecks. Applying the proof to `True` then `False` must yield a witness of `False = False`. Both kernels check reduction to reflexivity with each input order. A separate Idriç control replaces only the result indices with the outer binder. It must typecheck on its own and fail at `inner_false` when applied.
 
 | File | Role |
 | --- | --- |
@@ -48,7 +50,7 @@ opam exec --switch=qualification -- python3 "$bridge/qualify.py" "$(mktemp -d)/t
 2. Each positive quotation must produce exactly one source region and one complete unresolved-obligations region on stdout. The checker input comes directly from the source capture. Each case has its own directory and build cache. The checker must also reject a separate copy with an undefined witness and name that witness.
 3. The job retains the actual inputs, raw streams, command exits, open obligations and compiler hashes. Only a complete run writes `checked.json`. The selector names vary and the retained inputs allow inspection of the exact run. This detects stale output and ordinary fixture substitution. It assumes a trusted build and runner.
 4. For each polymorphic selector, Rocq checks two reductions on opposite Boolean inputs by reflexivity. Idriç checks the same reductions against the emitted bytes. A separate copy with the other bound variable must still typecheck alone and then fail specifically on the forward equality. The compiler transcripts and both programs are retained in separate directories. The universe instance must name the driver that emitted it.
-5. These closed examples leave universe and equality correspondence open. They give no general proof of semantic preservation, assumption closure or universe consistency.
+5. The generated `Assumptions.v` queries Rocq about every selected declaration. Each must be closed under the global context. A control that refers to an axiom indirectly must reveal `missing_body`. The job retains the queries and the answers. This checks the selected source roots, leaving general environment transport, universe consistency, relevance, equality correspondence and semantic preservation open.
 
 The historical `rocq001` and `rocq002` cases exercise only the target fixtures. [ai-ci #447](https://github.com/isomorphisms/ai-ci/issues/447) records how normalized output can hide a failed process. [test_qualify.py](test_qualify.py) checks failures independently of the inherited golden runner.
 

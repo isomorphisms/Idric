@@ -1,6 +1,6 @@
 # Rocq → Idriç: proof-preserving emitter
 
-Status: **UNQUALIFIED CANDIDATE EMITTER / DESIGN CONTRACT**, updated 2026-10-10. The Rocq-side Gallina candidate emitter in `examples/translation/rocq/IdricEmitter.v` has been written, with a recursive quotation driver and negative cases. It has **not been compiled or run**. No actual generated Idriç output, target typecheck, or proof-preservation theorem has been qualified.
+The [quotation test](../examples/translation/rocq/README.md) checks pre-erasure translation, Idriç elaboration and selected reductions. The sections below describe the broader requirements for a proof-preserving translator. The preservation theorem remains open.
 
 ## Governing destination
 
@@ -135,7 +135,7 @@ The checked input corpus should develop into a meaningful mathematical testbed, 
 - checked Idriç output demonstrating import, module/dependency mapping, semantic conventions, and (when appropriate) runtime behavior;
 - larger theorems, leading eventually to Dirichlet characters, arithmetic identities and Euler-product formalization.
 
-[The quotation test](../examples/translation/rocq/README.md) checks generated Idriç source for polymorphic identity, reflexivity and two projections of the same type. The projections detect incorrect binder selection even when the resulting function still typechecks. The separate `rocq001` and `rocq002` tests only check handwritten fixtures. Recursive quotation covers more declarations than the emitter translates. The emitter rejects unsupported terms and records open universe and equality obligations for the accepted examples. No correspondence theorem has been proved.
+The quotation test covers polymorphic identity, reflexivity, two projections of the same type and a dependent proof whose inner argument shadows the outer one. The projections detect incorrect binder selection even when the resulting function still typechecks. The dependent proof exercises the same failure in the result type. The separate `rocq001` and `rocq002` tests only check handwritten fixtures. Recursive quotation covers more declarations than the emitter translates. The emitter rejects unsupported terms and records open universe and equality obligations for the accepted examples. No correspondence theorem has been proved.
 
 ## Implementation and ownership
 
