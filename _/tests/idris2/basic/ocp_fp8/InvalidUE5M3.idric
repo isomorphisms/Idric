@@ -1,0 +1,4 @@
+module InvalidUE5M3
+
+broken : UE5M3 → UE5M3
+broken value = value
