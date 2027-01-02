@@ -90,8 +90,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Check pattern priority, delayed values and degree table size
-        run: ./edric test --only idris2/casetree/casetree006
+      - name: Check case trees, priority and two- and three-input matching
+        run: ./edric test --only idris2/casetree
 
       - name: Execute Idriç multiplication and division glyph regression
         run: ./edric test --only idris2/basic/edric011

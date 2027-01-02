@@ -1,0 +1,71 @@
+module Generate
+
+import Data.List
+import Data.Text
+import System
+
+-- Grow the tag type without having to grow the exceptional rule family.
+choice pattern_set one_of
+  fixed_exceptions
+  varying_exceptions
+  dense
+
+tag_name : Number → Text
+tag_name index = "mark" ++ show index
+
+rule : Text → Number → Text → Number → Number → Text
+rule mode degree tag action answer =
+  unwords ["select_row", mode, show degree, tag, "=", "announce", show action, show answer]
+
+sparse_rules : Number → List Text
+sparse_rules last_tag =
+  map (\degree ⇒ rule "_" degree "_" degree degree) [1 .. 6] ++
+  [rule "major_key" 7 "_" 7 7] ++
+  -- Minor mark 0 and major have the same answer but different actions.
+  map (\tag ⇒ rule "minor_key" 7 (tag_name tag) (100 + tag) (7 + tag))
+      [0 .. minus last_tag 1] ++
+  -- Deliberately overlaps every specified minor seventh.
+  [rule "minor_key" 7 "_" 900 99]
+
+dense_rules : Number → List Text
+dense_rules last_tag = do
+  (mode, offset) ← [("major_key", the Number 0), ("minor_key", 7)]
+  degree ← [1 .. 7]
+  tag ← [0 .. last_tag]
+  let identifier = (offset + minus degree 1) × (last_tag + 1) + tag
+  pure (rule mode degree (tag_name tag) identifier identifier)
+
+program : pattern_set → Number → Text
+program shape last_tag =
+  let tags = map tag_name [0 .. last_tag]
+      rows = case shape of
+        fixed_exceptions ⇒ sparse_rules 2
+        varying_exceptions ⇒ sparse_rules last_tag
+        dense ⇒ dense_rules last_tag
+   in unlines $
+     ["module Main", "", "choice key_mode one_of", "  major_key", "  minor_key", "",
+      "choice annotation one_of"] ++ map ("  " ++) tags ++
+     ["", "%noinline", "announce : Number → Number → IO Number",
+      "announce action answer = do", "  putStr (show action ++ \"/\")", "  pure answer",
+      "", "%noinline", "select_row : key_mode → Number → annotation → IO Number"] ++
+     rows ++
+     ["select_row _ _ _ = announce 999 999", "",
+      "observe : key_mode → Number → annotation → IO ()",
+      "observe mode degree tag = do", "  answer ← select_row mode degree tag",
+      "  printLn answer", "", "main : IO ()", "main = do",
+      "  let tags = [" ++ joinBy ", " tags ++ "]",
+      "  traverse_ (\\mode ⇒ traverse_ (\\degree ⇒ traverse_ (observe mode degree) tags)",
+      "    [0 .. 8]) [major_key, minor_key]"]
+
+main : IO ()
+main = do
+  arguments ← getArgs
+  case arguments of
+    [_, "fixed4"] ⇒ putStr (program fixed_exceptions 3)
+    [_, "fixed32"] ⇒ putStr (program fixed_exceptions 31)
+    [_, "fixed64"] ⇒ putStr (program fixed_exceptions 63)
+    [_, "sparse4"] ⇒ putStr (program varying_exceptions 3)
+    [_, "sparse32"] ⇒ putStr (program varying_exceptions 31)
+    [_, "dense4"] ⇒ putStr (program dense 3)
+    [_, "dense32"] ⇒ putStr (program dense 31)
+    _ ⇒ die "expected fixed4/32/64, sparse4/32 or dense4/32"

@@ -1,0 +1,67 @@
+module Main
+
+import Data.Text
+import System.File
+
+-- Equal values can have observably different continuations.
+announce : Text → Number → IO Number
+announce label value = do
+  putStr (label ++ " ")
+  pure value
+
+-- Keep the comparisons inside the rejection out of the selector count.
+%noinline
+reject_degree : Bool → Number → Bool → IO Number
+reject_degree mode degree tag =
+  announce "invalid" (degree + (if mode then 100 else 0) + (if tag then 10 else 0))
+
+choose : Bool → Number → Bool → IO Number
+choose _ 1 _ = announce "first" 1
+choose _ 2 _ = announce "second" 2
+choose _ 3 _ = announce "third" 3
+choose _ 4 _ = announce "fourth" 4
+choose _ 5 _ = announce "fifth" 5
+choose _ 6 _ = announce "sixth" 6
+choose False 7 _ = announce "major" 7
+choose True 7 True = announce "raised" 7
+choose True 7 _ = announce "natural" 8
+choose mode degree tag = reject_degree mode degree tag
+
+data Selected : Bool → Type where
+  On : Selected True
+  Off : Selected False
+
+indexed : (mode : Bool) → Number → Selected mode → Number
+indexed _ 1 _ = 1
+indexed True 2 On = 2
+indexed _ degree _ = degree + 100
+
+hidden : (0 mode : Bool) → Number → Selected mode → Number
+hidden _ 1 _ = 1
+hidden _ 2 On = 2
+hidden _ degree _ = degree + 200
+
+defer : Bool → Number → Lazy Bool → Number
+defer _ 1 _ = 1
+defer True 2 (Delay True) = 2
+defer _ degree _ = degree + 300
+
+-- File I/O is the boundary with the golden harness.
+covering
+main : IO ()
+main = do
+  traverse_ (\mode ⇒ traverse_ (\degree ⇒ traverse_ (\tag ⇒ do
+    value ← choose mode degree tag
+    printLn value) [False, True]) [0 .. 8]) [False, True]
+  printLn [indexed True 2 On, indexed False 2 Off, hidden True 2 On, hidden False 2 Off]
+  printLn [defer True 1 (Delay (assert_total (idris_crash "forced ordinary tag"))),
+           defer False 2 (Delay (assert_total (idris_crash "forced irrelevant tag"))),
+           defer True 2 (Delay True), defer True 2 (Delay False)]
+  Right dump ← readFile "build/cases.txt"
+    | Left _ ⇒ putStrLn "Missing case dump"
+  let [definition] = filter (isPrefixOf "Main.choose = ") (lines dump)
+    | _ ⇒ putStrLn "Missing or ambiguous selector"
+  let alternatives = length (filter (isSuffixOf "(%constcase") (words definition))
+  if alternatives > 0 && alternatives <= 12
+    then putStrLn "Compact three-input selector"
+    else printLn alternatives
