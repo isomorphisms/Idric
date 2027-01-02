@@ -736,6 +736,14 @@ applyHeuristics : {p : _} ->
 applyHeuristics x [] = highScoreIdx x
 applyHeuristics x (f :: fs) = highScoreIdx x <|> applyHeuristics (f x) fs
 
+ordinaryInput : ArgType ns -> Bool
+ordinaryInput (Known r (Ref _ (TyCon {}) _)) = r == top
+ordinaryInput _ = False
+
+closedValue : Pat -> Bool
+closedValue (PCon _ _ _ arity args) = arity == length args && all closedValue args
+closedValue _ = False
+
 -- Splitting a tag column containing interleaved variables and constructors
 -- copies the remaining clauses into every failing sub-pattern. If the other
 -- column has only closed constructor values before a catch-all, group those
@@ -744,22 +752,36 @@ applyHeuristics x (f :: fs) = highScoreIdx x <|> applyHeuristics (f x) fs
 groupValuesFirst : List01 True (NamedPats [p, q] ns) -> Bool
 groupValuesFirst = go False False
   where
-    ordinary : ArgType ns -> Bool
-    ordinary (Known r (Ref _ (TyCon {}) _)) = r == top
-    ordinary _ = False
-
-    closedValue : Pat -> Bool
-    closedValue (PCon _ _ _ arity args) = arity == length args && all closedValue args
-    closedValue _ = False
-
     go : Bool -> Bool -> List01 ne (NamedPats [p, q] ns) -> Bool
     go _ mixed [] = mixed
     go blank mixed ((tag :: value :: []) :: rest) =
-      ordinary tag.argType && ordinary value.argType &&
+      ordinaryInput tag.argType && ordinaryInput value.argType &&
         case (tag.pat, value.pat) of
           (PLoc {}, PLoc {}) => mixed && null rest
           (PLoc {}, pat) => closedValue pat && go True mixed rest
           (PCon _ _ _ 0 [], pat) => closedValue pat && go False (blank || mixed) rest
+          _ => False
+
+-- A row accepting either side tag can fail on the closed value. If a
+-- later row discriminates both tags, splitting left first copies those
+-- later decisions into the failures. Group the values before partitioning.
+-- Require a witness in that order. A dense matrix has no such witness.
+-- Only an optional final row may bind the middle input. Do not compare
+-- right hand sides or change their bindings, effects or source priority.
+groupBeforeTags : List01 True (NamedPats [p, q, r] ns) -> Bool
+groupBeforeTags = go False False
+  where
+    go : Bool -> Bool -> List01 ne (NamedPats [p, q, r] ns) -> Bool
+    go _ witnessed [] = witnessed
+    go blank witnessed ((left :: value :: right :: []) :: rest) =
+      ordinaryInput left.argType && ordinaryInput value.argType &&
+      ordinaryInput right.argType &&
+        case (left.pat, value.pat, right.pat) of
+          (PLoc {}, PLoc {}, PLoc {}) => witnessed && null rest
+          (PLoc {}, pat, PLoc {}) => closedValue pat && go True witnessed rest
+          (PCon _ _ _ 0 [], pat, PLoc {}) => closedValue pat && go blank witnessed rest
+          (PCon _ _ _ 0 [], pat, PCon _ _ _ 0 []) =>
+            closedValue pat && go blank (blank || witnessed) rest
           _ => False
 
 ||| Based only on the heuristic-score of columns, get the index of
@@ -775,6 +797,8 @@ nextIdxByScore : {p : _} ->
                  (n ** NVar n (p :: ps))
 nextIdxByScore {ps = [q]} False RunTime xs =
   if groupValuesFirst xs then (q ** MkNVar (Later First)) else (_ ** MkNVar First)
+nextIdxByScore {ps = [q, r]} False RunTime xs =
+  if groupBeforeTags xs then (q ** MkNVar (Later First)) else (_ ** MkNVar First)
 nextIdxByScore False _ _            = (_ ** (MkNVar First))
 nextIdxByScore _ (CompileTime _) _  = (_ ** (MkNVar First))
 nextIdxByScore True RunTime xs      =
